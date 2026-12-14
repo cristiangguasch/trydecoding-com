@@ -1,0 +1,54 @@
+# Positioning audit (💬 Brand sentiment tab > Positioning audit).
+# Compares three things: what you SAY you are, how you WANT to be seen, and what ChatGPT actually says about you,
+# who it benchmarks you against and what it considers you to be.
+#
+# EXAMPLE for Decoding. Write `says` from your own homepage, and review `want`,
+# `benchmark_against` and the categories with product marketing:
+# the audit is only as good as this file. Keywords are matched (any case, as word starts) in the sentences of an
+# answer that name you, so they measure what is said about you, not about the market.
+
+says:
+  source: "https://trydecoding.com/ (title, meta description, headlines)"
+  statement: >-
+    Decoding is an open-source AI visibility tracking and optimization tool. It tracks how ChatGPT answers the
+    questions your buyers ask: whether you're named, where you rank against competitors, which sources are cited
+    and how you're framed, and turns it into actions. It runs on your own machine, so the data stays yours, and
+    you pay only the API cost.
+
+# How you want to be seen. priority: 1 = most important. keywords: what counts as touching the pillar.
+want:
+  - pillar: "Open source and free"
+    priority: 1
+    keywords: [open source, open-source, free, mit license, github, no subscription, no license fee]
+  - pillar: "Self-hosted: your data stays yours"
+    priority: 1
+    keywords: [self-hosted, self hosted, local, locally, on your machine, privacy, private, own your data, duckdb]
+  - pillar: "Actionable: tells you what to fix"
+    priority: 2
+    keywords: [action, actions, recommendation, recommendations, what to fix, optimiz, optimis, playbook]
+  - pillar: "Transparent methodology"
+    priority: 2
+    keywords: [transparent, methodology, raw data, raw answers, reproducible, auditable, open data]
+  - pillar: "Accurate: checks what AI says about you"
+    priority: 2
+    keywords: [accuracy, accurate, fact-check, fact check, hallucinat, incorrect, sentiment, framing]
+  - pillar: "Low cost: pay only the API"
+    priority: 3
+    keywords: [cheap, low cost, low-cost, affordable, cost-effective, pay per, api cost, budget]
+
+# Who you want to be compared with (brands.yaml names), and who you'd rather not be lumped with.
+benchmark_against: [Profound, Peec AI, Ahrefs, Semrush]
+not_benchmarked_with: [Writesonic, Jasper]
+
+# What kind of product you want to be considered (and not). Phrases matched in the sentences that name you.
+categories_wanted: [AI visibility tool, AI visibility tracking, generative engine optimization, GEO tool, AEO tool,
+                    open-source]
+categories_unwanted: [AI writer, content generator, SEO plugin, scraper, hobby project]
+
+# The audit itself (the "Run audit" button) is one Claude call through Claude Code over the numbers above and a
+# sample of sentences. Cost is reported after each run.
+audit:
+  model: "claude-opus-5-5"
+  effort: "medium"
+  sample_sentences: 90
+  timeout_seconds: 900

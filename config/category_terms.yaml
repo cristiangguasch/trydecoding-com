@@ -1,0 +1,35 @@
+# Category head terms: the product categories you want to be named for. Each term is searched in DataForSEO's
+# LLM Mentions database of real AI answers (not your prompts), and the 🗣 LLM Mentions › 📂 Category terms tab shows
+# which brands those answers name: you, the competitors in brands.yaml and anyone else.
+#
+# Run them all:   uv run trydecoding category-mentions            (check the cost first with --dry-run)
+# Re-run monthly to see the trend: each run is kept as a dated snapshot.
+#
+# Cost: $0.10 per term + $0.001 per answer kept (`limit`, highest AI search volume first).
+# DataForSEO matches words loosely, so only answers whose question or text use the term itself are counted
+# (any case, hyphen or space, plural).
+#
+# want: true = a category you want to own (from categories_wanted in positioning.yaml); false = one to watch.
+
+platform: chat_gpt        # chat_gpt (US, English) or google (AI Overviews)
+limit: 200                # answers kept per term
+
+terms:
+  # AI visibility
+  - {term: AI visibility tool, category: AI visibility, want: true}
+  - {term: AI visibility tracking, category: AI visibility, want: true}
+  - {term: AI search monitoring, category: AI visibility, want: true}
+  - {term: LLM brand monitoring, category: AI visibility, want: true}
+  # GEO / AEO
+  - {term: generative engine optimization, category: GEO & AEO, want: true}
+  - {term: GEO tool, category: GEO & AEO, want: true}
+  - {term: answer engine optimization, category: GEO & AEO, want: true}
+  - {term: AEO tool, category: GEO & AEO, want: true}
+  # LLM SEO
+  - {term: LLM SEO, category: LLM SEO, want: true}
+  - {term: ChatGPT SEO, category: LLM SEO, want: true}
+  - {term: AI search optimization, category: LLM SEO, want: true}
+  # Open source
+  - {term: open source AI visibility, category: Open source, want: true}
+  # Watch (categories you don't want to be filed under)
+  - {term: AI SEO writer, category: Watch, want: false}

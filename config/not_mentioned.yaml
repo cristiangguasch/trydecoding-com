@@ -1,0 +1,36 @@
+# Why an answer doesn't name you: free rules over the brands it names instead (trydecoding/reasons.py).
+# Checked in order, first match wins. Brand names are the ones in brands.yaml (canonical names).
+# Shown on 🪜 Tier ladder › Why not mentioned and as a column in 🧭 Prompts & actions.
+# EXAMPLE for Decoding. Replace the brands with yours.
+
+reasons:
+  - id: direct_rival
+    label: "Direct rival named"
+    meaning: "A dedicated AI visibility tracker is recommended instead of you."
+    todo: "⚔️ Compete: 'you vs X' and 'best for' pages; get onto the lists these answers cite."
+    brands: [Profound, Peec AI, Otterly.AI, AthenaHQ, Scrunch AI, Goodie AI, Evertune, Rankscale, Bluefish, ZipTie]
+  - id: default_choice
+    label: "Default choice named"
+    meaning: "The answer settles on the usual pick: an SEO suite the team may already pay for."
+    todo: "💡 Give a reason to look past the default: what a dedicated, open tool shows that the suite doesn't, with proof."
+    brands: [Semrush, Ahrefs, Conductor, BrightEdge, Similarweb, HubSpot, Moz]
+  - id: other_category
+    label: "Another kind of tool"
+    meaning: "The answer treats the need as one for an AI writer or content-optimization tool."
+    todo: "🎯 Positioning: show the measurement angle on this need, or deprioritize the prompt."
+    brands: [Writesonic, AirOps, Surfer, Clearscope, Jasper]
+  - id: tools_only
+    label: "Only unrelated tools"
+    meaning: "The answer is about other tools (analytics, crawlers, CMS plugins), not about choosing a visibility tool."
+    todo: "Off-category: reword the prompt toward choosing a tool, or publish integration content."
+    brands: []          # any other brand
+  - id: no_brand
+    label: "No brand named"
+    meaning: "A how-to or concept answer that recommends nothing."
+    todo: "✍️ Answer the how-to on your pages with your product as the example, or reword toward buyer intent."
+
+# Commercial = the prompt asks for options, a comparison or a recommendation; the rest is informational.
+commercial_words: [best, top, which, alternative, alternatives, " vs ", " vs.", versus, recommend, vendor, vendors,
+                   provider, providers, shortlist, compare, comparison, options, "should i use", "should we use",
+                   "should i choose", "what tool", "what tools", "which tool", platform, platforms,
+                   tool, tools, software, service, services, replace, choose, cost, pricing]

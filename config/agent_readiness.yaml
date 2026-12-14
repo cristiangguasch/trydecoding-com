@@ -1,0 +1,32 @@
+# Agent readiness: can an AI crawler or agent read your site, trust it and act on it?
+# `uv run trydecoding agent-check` (free, plain HTTP requests) saves a dated report to data/agent_readiness/.
+# The layers follow the post's table: rendering, llms.txt, schema, MCP tools, API endpoints, Markdown files.
+
+pages:   # key pages an agent lands on (EXAMPLE: Decoding's own; replace with yours)
+  Home: "https://trydecoding.com/"
+  GitHub repo: "https://github.com/cristiangguasch/trydecoding-com"
+  README: "https://github.com/cristiangguasch/trydecoding-com/blob/main/README.md"
+
+# AI crawlers and agents, with the user-agent token robots.txt uses and a real user-agent string.
+bots:
+  GPTBot: {owner: OpenAI, role: training, ua: "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; GPTBot/1.2; +https://openai.com/gptbot"}
+  OAI-SearchBot: {owner: OpenAI, role: search, ua: "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; OAI-SearchBot/1.0; +https://openai.com/searchbot"}
+  ChatGPT-User: {owner: OpenAI, role: user agent, ua: "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; ChatGPT-User/1.0; +https://openai.com/bot"}
+  ClaudeBot: {owner: Anthropic, role: training, ua: "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; ClaudeBot/1.0; +claudebot@anthropic.com)"}
+  Claude-SearchBot: {owner: Anthropic, role: search, ua: "Mozilla/5.0 (compatible; Claude-SearchBot/1.0; +https://www.anthropic.com)"}
+  Claude-User: {owner: Anthropic, role: user agent, ua: "Mozilla/5.0 (compatible; Claude-User/1.0; +https://www.anthropic.com)"}
+  PerplexityBot: {owner: Perplexity, role: search, ua: "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; PerplexityBot/1.0; +https://perplexity.ai/perplexitybot)"}
+  Perplexity-User: {owner: Perplexity, role: user agent, ua: "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; Perplexity-User/1.0; +https://perplexity.ai/perplexity-user)"}
+  Google-Extended: {owner: Google, role: training (Gemini), ua: ""}
+  Googlebot: {owner: Google, role: search & AI Overviews, ua: "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"}
+  Applebot-Extended: {owner: Apple, role: training, ua: ""}
+  CCBot: {owner: Common Crawl, role: training, ua: "CCBot/2.0 (https://commoncrawl.org/faq/)"}
+  meta-externalagent: {owner: Meta, role: training, ua: "meta-externalagent/1.1 (+https://developers.facebook.com/docs/sharing/webmasters/crawler)"}
+
+# Machine-readable files an agent can use (status 200 expected).
+files:
+  llms.txt: "https://trydecoding.com/llms.txt"
+
+# Ways an agent can act on the product. A 401/403/405 means the endpoint exists and wants sign-in.
+actions:
+  GitHub API (repo): "https://api.github.com/repos/cristiangguasch/trydecoding-com"

@@ -1,0 +1,20 @@
+# Ground truth for the accuracy check. The judge compares what an answer says about your brand with
+# these facts and marks each claim correct / incorrect / outdated / unverifiable.
+# EXAMPLE: facts about Decoding. Replace them with yours and have product marketing review them.
+# Add `outdated_claims` that you often see AI repeat, so they are flagged as outdated.
+
+facts:
+  - id: what
+    text: "Decoding (trydecoding.com) is an open-source AI visibility tracking and optimization tool. It tracks how ChatGPT answers a list of prompts: whether a brand is named, its position, share of voice, citations and how it is framed."
+  - id: license
+    text: "Decoding is free and open source under the MIT license. The code is on GitHub (cristiangguasch/trydecoding-com)."
+  - id: self_hosted
+    text: "Decoding runs locally on your own machine: data is stored in DuckDB and shown in a local Streamlit dashboard. There is no hosted SaaS account."
+  - id: data_source
+    text: "Decoding collects ChatGPT answers through the DataForSEO ChatGPT LLM Scraper API; you pay DataForSEO directly per prompt (about $0.0012 on the standard queue)."
+  - id: judge
+    text: "Recommendation tier and accuracy are scored by Claude through the local Claude Code CLI, or by an open-source model served by Ollama."
+  - id: profound_import
+    text: "Decoding can import historical data from a Profound export, so tracking history continues after switching."
+
+outdated_claims: []

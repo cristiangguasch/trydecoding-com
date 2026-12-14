@@ -1,0 +1,56 @@
+# Brands to detect in answers and citations.
+# - The canonical name (the key). If you import Profound history, use Profound's names so history and new data line up.
+# - aliases: matched in answer text as whole words, case-sensitive (brands like Profound, Conductor or Goodie
+#   are also common words). Your own names (own: true) are matched in any case, unless you set
+#   `case_sensitive: true` (needed when your name is a common word, like "Decoding"). The first alias in an answer sets the brand's
+#   position (#1 = first brand named).
+# - domains: a citation whose host is this domain or a subdomain of it (app.semrush.com matches semrush.com)
+#   belongs to this brand. An entry with a path ("ahrefs.com/brand-radar") matches that path and wins over the
+#   bare domain, so the most specific brand is credited.
+# - competitor: true -> shown on the competitor views, graded by the judge, and its citations tagged "competitor".
+# After editing, run:  uv run trydecoding reclassify   (re-tags stored citations; no API calls)
+
+# EXAMPLE CONFIG: Decoding tracking itself against other AI visibility tools. Replace it with your own brand
+# and your competitors.
+"Decoding":         {own: true, case_sensitive: true,
+                     domains: ["trydecoding.com", "github.com/cristiangguasch/trydecoding-com"],
+                     # Your names, grouped for the dashboard's "Your names" filter. Every name here is also an alias.
+                     groups: {
+                       "Decoding":    ["Decoding", "TryDecoding", "trydecoding", "Try Decoding"]}}
+
+# AI visibility trackers (direct competitors)
+"Profound":         {aliases: ["Profound AI", "Profound", "tryprofound"], competitor: true, domains: ["tryprofound.com"]}
+"Peec AI":          {aliases: ["Peec AI", "Peec.ai", "Peec"], competitor: true, domains: ["peec.ai"]}
+"Otterly.AI":       {aliases: ["Otterly.AI", "Otterly AI", "Otterly"], competitor: true, domains: ["otterly.ai"]}
+"AthenaHQ":         {aliases: ["AthenaHQ", "Athena HQ"], competitor: true, domains: ["athenahq.ai"]}
+"Scrunch AI":       {aliases: ["Scrunch AI", "Scrunch"], competitor: true, domains: ["scrunchai.com"]}
+"Goodie AI":        {aliases: ["Goodie AI", "Goodie"], competitor: true, domains: ["higoodie.com"]}
+"Evertune":         {aliases: ["Evertune", "EverTune"], competitor: true, domains: ["evertune.ai"]}
+"Rankscale":        {aliases: ["Rankscale", "RankScale"], competitor: true, domains: ["rankscale.ai"]}
+"Bluefish":         {aliases: ["Bluefish AI", "Bluefish"], competitor: true, domains: ["bluefishai.com"]}
+"ZipTie":           {aliases: ["ZipTie.dev", "ZipTie"], competitor: true, domains: ["ziptie.dev"]}
+
+# SEO suites with AI visibility features (the default pick for many teams)
+"Semrush":          {aliases: ["Semrush AI Toolkit", "Semrush Enterprise AIO", "Semrush", "SEMrush"], competitor: true,
+                     domains: ["semrush.com"]}
+"Ahrefs":           {aliases: ["Ahrefs Brand Radar", "Brand Radar", "Ahrefs"], competitor: true, domains: ["ahrefs.com"]}
+"Conductor":        {aliases: ["Conductor"], competitor: true, domains: ["conductor.com"]}
+"BrightEdge":       {aliases: ["BrightEdge"], competitor: true, domains: ["brightedge.com"]}
+"Similarweb":       {aliases: ["Similarweb", "SimilarWeb"], competitor: true, domains: ["similarweb.com"]}
+"HubSpot":          {aliases: ["HubSpot AI Search Grader", "AI Search Grader", "HubSpot"], competitor: true, domains: ["hubspot.com"]}
+"Moz":              {aliases: ["Moz", "Moz Pro"], competitor: true, domains: ["moz.com"]}
+
+# AI content and workflow tools (another kind of product)
+"Writesonic":       {aliases: ["Writesonic"], competitor: true, domains: ["writesonic.com"]}
+"AirOps":           {aliases: ["AirOps"], competitor: true, domains: ["airops.com"]}
+"Surfer":           {aliases: ["Surfer SEO", "SurferSEO", "Surfer"], competitor: true, domains: ["surferseo.com"]}
+"Clearscope":       {aliases: ["Clearscope"], competitor: true, domains: ["clearscope.io"]}
+"Jasper":           {aliases: ["Jasper AI", "Jasper"], competitor: true, domains: ["jasper.ai"]}
+
+# Other vendors that count toward share of voice
+"DataForSEO":       {aliases: ["DataForSEO"], domains: ["dataforseo.com"]}
+"Google Search Console": {aliases: ["Google Search Console", "Search Console"], domains: ["search.google.com"]}
+"Google Analytics": {aliases: ["Google Analytics", "GA4"], domains: ["analytics.google.com"]}
+"Bing Webmaster Tools": {aliases: ["Bing Webmaster Tools"], domains: ["bing.com/webmasters"]}
+"Screaming Frog":   {aliases: ["Screaming Frog"], domains: ["screamingfrog.co.uk"]}
+"Yoast":            {aliases: ["Yoast", "Yoast SEO"], domains: ["yoast.com"]}

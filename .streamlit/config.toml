@@ -1,0 +1,6 @@
+[client]
+# Hides Streamlit's "Deploy" button (it publishes to Streamlit Community Cloud).
+toolbarMode = "minimal"
+
+[browser]
+gatherUsageStats = false

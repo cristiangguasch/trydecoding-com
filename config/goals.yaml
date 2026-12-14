@@ -1,0 +1,62 @@
+# Business goals and personas: every prompt gets one goal and one persona (trydecoding/segments.py).
+# Edit the words here, then reload the dashboard. Rules are checked in order; the first match wins,
+# and a prompt that matches nothing gets the `default`.
+#
+# `landing` = a regex on GA4 landing-page paths that serve the goal (AI referrals tab).
+# Goals: what an AI answer should lead the buyer to do. `path` = words or links in an answer that give the buyer that next step.
+# EXAMPLE: Decoding's goals. Replace them with yours.
+goals:
+  - id: agent_setup
+    label: "Set up with a coding agent"
+    description: "Someone sets Decoding up through Claude Code, Cursor, Codex or another coding agent."
+    words: ["agent", "agentic", "mcp", "claude code", "cursor", "codex", "copilot", "automate", "automation",
+            "vibe cod", "scheduled", "cron"]
+    categories: []
+    landing: "agent|claude|mcp|automation"
+    path: ["claude code", "cursor", "codex", "mcp", "coding agent"]
+  - id: self_host
+    label: "Install it (open source)"
+    description: "A team installs Decoding from GitHub and runs its first tracking."
+    words: ["open source", "open-source", "free", "self-host", "self hosted", "self-hosted", "github", "install",
+            "build my own", "build your own", "diy", "api", "python", "script", "local", "cheap", "cheapest",
+            "low cost", "budget", "startup", "without paying", "alternative"]
+    categories: []
+    landing: "github|install|docs|get-started|quickstart|setup"
+    path: ["github.com/cristiangguasch/trydecoding-com", "trydecoding.com", "open source", "open-source", "install",
+           "uv run", "self-host", "free"]
+  - id: hand_raise
+    label: "Hand-raise (contact / help)"
+    description: "A team asks for help: setup, a hosted version, a custom integration or an agency partnership."
+    words: []
+    categories: []
+    landing: "contact|demo|pricing|talk-to|services|agency"
+    path: ["contact", "book a call", "demo", "get in touch", "talk to", "services", "consulting"]
+default_goal: hand_raise
+
+# Personas: the roles inside one buyer's decision. Replace them with your own ICP.
+personas:
+  - id: seo
+    label: "SEO lead"
+    role: "SEO managers and specialists: rankings, citations, technical fixes, reporting"
+    words: ["seo", "rank", "ranking", "rankings", "serp", "backlink", "keyword", "keywords", "crawl", "indexing",
+            "schema", "llms.txt", "technical"]
+  - id: content
+    label: "Content marketer"
+    role: "Content and editorial teams: what to write and update so AI answers cite it"
+    words: ["content", "blog", "article", "articles", "write", "writing", "editorial", "page", "pages", "cited",
+            "citation", "citations"]
+  - id: pmm
+    label: "Product marketer / brand"
+    role: "PMMs and brand teams: positioning, competitors, how AI describes the product"
+    words: ["positioning", "brand", "perception", "sentiment", "competitor", "competitors", "messaging", "narrative",
+            "describe", "says about", "accurate", "incorrect", "hallucinat"]
+  - id: signer
+    label: "Marketing leader (CMO / VP)"
+    role: "CMOs, VPs and heads of growth: budget, ROI, share of voice, reporting to the board"
+    words: ["cost", "price", "pricing", "budget", "roi", "worth", "share of voice", "report", "board", "agency",
+            "agencies", "enterprise", "vendor", "subscription"]
+  - id: builder
+    label: "Builder (developers / growth engineers)"
+    role: "Developers and growth engineers who want APIs, data and something they can run themselves"
+    words: []
+default_persona: builder

@@ -1,0 +1,61 @@
+# AI visibility monitor: settings. Holds no secrets: credentials live in the macOS Keychain
+# (set them with:  uv run trydecoding creds set).
+
+own_brand: "Decoding"                 # canonical name: the key of your own brand in brands.yaml
+own_domains: ["trydecoding.com"]       # citations to these domains count as your own
+# One line on what you are: the judge uses it to decide whether a prompt is one you could answer.
+own_description: "an open-source, self-hosted AI visibility tracking and optimization tool (tracks how ChatGPT names, ranks and cites brands)"
+
+database: "data/trydecoding.duckdb"
+raw_dir: "data/raw"                    # every DataForSEO response is saved here as gzip JSON
+
+# The day the source switched from Profound to DataForSEO. The dashboard marks it on every chart.
+# Leave empty: it is set automatically by the first DataForSEO run.
+tracking_change_date: ""
+
+# Markets to track. A prompt runs in a market if that market's region appears in the prompt's
+# en_regions column in prompts.csv (copied from Profound).
+# Uncomment more markets to track them too (each one multiplies the daily cost).
+markets:
+  - region: "United States"
+    location_code: 2840
+    language_code: "en"
+  # - region: "United Kingdom"
+  #   location_code: 2826
+  #   language_code: "en"
+  # - region: "India"
+  #   location_code: 2356
+  #   language_code: "en"
+
+dataforseo:
+  base_url: "https://api.dataforseo.com/v3"
+  endpoint: "ai_optimization/chat_gpt/llm_scraper"
+  priority: 1                 # 1 = standard queue ($0.0012/task, up to 45 min); 2 = priority ($0.0024, up to 5 min)
+  force_web_search: true      # so answers carry citations and fan-out queries, as in Profound
+  daily_budget_usd: 5.00      # a run that would cost more than this does not start
+  poll_every_seconds: 120
+  poll_timeout_minutes: 180
+  live_concurrency: 10        # live mode: answers asked at the same time
+
+pricing_usd_per_task:         # https://dataforseo.com/pricing/ai-optimization/llm-scraper
+  standard: 0.0012
+  priority: 0.0024
+  live: 0.004
+
+# Judge for recommendation tier and accuracy (only answers that name you are sent to it).
+# claude_code: Claude Opus 5.5 through your local Claude Code CLI (`claude -p`), using your Claude Code sign-in.
+# ollama:      an open-source model served by Ollama (https://ollama.com).
+# Without a judge, mentions, position, citations, fan-out and Profound metrics still work;
+# tier and accuracy stay "unscored".
+judge:
+  provider: "claude_code"
+  claude_bin: "claude"
+  claude_model: "claude-haiku-5-5"   # agreed with Opus 5.5 on 23/24 test answers at ~3% of the cost
+  effort: "low"               # low | medium | high
+  concurrency: 30             # parallel claude processes (more = faster, until Claude Code rate limits)
+  daily_budget_usd: 0         # 0 = no cap. Otherwise each analyze run stops judging at this spend (list price)
+  max_competitors: 5          # competitor tiers scored per answer
+  timeout_seconds: 300
+  # ollama settings (provider: "ollama")
+  url: "http://localhost:11434"
+  model: "qwen3:8b"

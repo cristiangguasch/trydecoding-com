@@ -1,0 +1,12 @@
+# AI Keyword Data: one keyword per line. Lines starting with # are ignored.
+# Short searches work best (e.g. "ai visibility tool"); volumes are estimated from Google's
+# "People also ask" questions, so long conversational prompts often return no volume.
+# Cost: $0.01 per request + $0.0001 per keyword (up to 1,000 keywords per request), US, English.
+# Check the cost first:  uv run trydecoding ai-keywords --dry-run
+# Then fetch:            uv run trydecoding ai-keywords
+# Head terms, 2-4 per topic in config/topics.csv.
+ai visibility tool
+generative engine optimization
+llm seo
+chatgpt brand monitoring
+ai search visibility
