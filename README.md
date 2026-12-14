@@ -1,4 +1,4 @@
-# Decoding
+# Decoding AI Visibility tracking & optimization
 
 **Open-source AI visibility tracking and optimization.** [trydecoding.com](https://trydecoding.com)
 
