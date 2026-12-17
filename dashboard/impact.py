@@ -143,18 +143,28 @@ def overview(st, con, F: dict, PREV: dict | None, grain: str, kpi_row, layered) 
     kpi_row([
         dict(label="① Mentioned", value=_pct(k["positive_share"]), sub=f"{_pct(champ)} championed",
              delta=_d(k["positive_share"], kp["positive_share"]),
-             help="Positive share: are you recommended? Championed + Shortlisted, of answers the judge scored. In brackets: championed only."),
+             help="Positive share: are you recommended? The share of judged answers where ChatGPT picks you as the answer "
+                  "(championed) or lists you among a few options (shortlisted). Answers that don't name you count "
+                  "against it. In brackets: championed only. The change below is against the comparison period, "
+                  "in percentage points."),
         dict(label="Negative share", value=_pct(k["negative_share"]), delta=_d(k["negative_share"], kp["negative_share"]),
-             inverse=True, help="Mixed + Discouraged, of scored answers"),
+             inverse=True,
+             help="The share of judged answers that name you with pros and cons in the same breath (mixed) or steer "
+                  "the buyer away from you (discouraged). Lower is better, so a drop shows in green."),
         dict(label="② Accurate", value=_pct(k["accuracy"]), sub=f"{k['claims_checked'] or 0:,} checked",
              delta=_d(k["accuracy"], kp["accuracy"]),
-             help="Correct claims: when ChatGPT talks about you, is it right? Correct claims, of claims checked against config/facts.yaml"),
+             help="Correct claims: when ChatGPT talks about you, is it right? Each factual claim about you is checked "
+                  "against config/facts.yaml and marked correct, incorrect or outdated. This is correct ÷ those "
+                  "three; claims the facts file can't settle (unverifiable) are left out. In brackets: claims checked."),
         dict(label="③ Visible", value=_pct(k["visibility"]), sub=f"SoV {_pct(k['share_of_voice'])}",
              delta=_d(k["visibility"], kp["visibility"]),
-             help="Visibility: how often you appear, the share of answers that name you. In brackets: share of voice."),
+             help="Visibility: how often you appear. The share of all collected answers that name you at least once, "
+                  "whatever they say about you. In brackets: share of voice, your mentions ÷ all brand mentions in "
+                  "those answers."),
         dict(label="Avg. position", value="–" if not k["avg_position"] else f"#{k['avg_position']:.1f}",
              delta=_d(k["avg_position"], kp["avg_position"], points=False), inverse=True,
-             help="Where you're named among brands (1 = first). Being first is not the same as being fifth."),
+             help="Where you come in the order brands are named, averaged over the answers that name you (1 = named "
+                  "first). Being first is not the same as being fifth. Lower is better, so a drop shows in green."),
     ])
     ps = pillar_series(con, F, grain)
     if not ps.empty:
@@ -230,9 +240,12 @@ def overview(st, con, F: dict, PREV: dict | None, grain: str, kpi_row, layered) 
         column_config={
             "Goal": st.column_config.TextColumn("Goal", width="medium"),
             "What it means": st.column_config.TextColumn("What it means", width="medium"),
-            "prompts": st.column_config.NumberColumn("Prompts", format="%d"),
-            "visibility": st.column_config.ProgressColumn("Visibility", format="percent", min_value=0, max_value=1),
-            "positive_share": st.column_config.NumberColumn("Positive share", format="percent"),
+            "prompts": st.column_config.NumberColumn("Prompts", format="%d", help="Prompts mapped to this goal"),
+            "visibility": st.column_config.ProgressColumn("Visibility", format="percent", min_value=0, max_value=1,
+                                                          help="Share of this goal's answers that name you"),
+            "positive_share": st.column_config.NumberColumn(
+                "Positive share", format="percent",
+                help="Share of this goal's judged answers that champion or shortlist you"),
             "path_given": st.column_config.ProgressColumn(
                 "Next step given", format="percent", min_value=0, max_value=1,
                 help="Of answers that name you, how many give the buyer this goal's next step (a sign-up link, "
@@ -251,10 +264,14 @@ def overview(st, con, F: dict, PREV: dict | None, grain: str, kpi_row, layered) 
     st.dataframe(pt.drop(columns="persona"), hide_index=True, use_container_width=True,
                  column_order=["Persona", "Who", "prompts", "visibility", "positive_share"], column_config={
                      "Who": st.column_config.TextColumn("Who", width="large"),
-                     "prompts": st.column_config.NumberColumn("Prompts", format="%d"),
+                     "prompts": st.column_config.NumberColumn("Prompts", format="%d",
+                                                              help="Prompts mapped to this persona"),
                      "visibility": st.column_config.ProgressColumn("Visibility", format="percent", min_value=0,
-                                                                   max_value=1),
-                     "positive_share": st.column_config.NumberColumn("Positive share", format="percent")})
+                                                                   max_value=1,
+                                                                   help="Share of this persona's answers that name you"),
+                     "positive_share": st.column_config.NumberColumn(
+                         "Positive share", format="percent",
+                         help="Share of this persona's judged answers that champion or shortlist you")})
 
     # 3. AI TAM
     st.markdown("#### 3 · AI TAM · where the demand is and how much of it you win")
@@ -263,14 +280,22 @@ def overview(st, con, F: dict, PREV: dict | None, grain: str, kpi_row, layered) 
         st.info("No AI TAM yet: `uv run trydecoding tam`.")
     else:
         tot = tt[["demand", "won", "at_risk", "open"]].sum()
-        kpi_row([dict(label="AI demand (monthly searches)", value=f"{int(tot['demand']):,}"),
+        kpi_row([dict(label="AI demand / month", value=f"{int(tot['demand']):,}",
+                      help="Estimated monthly AI searches behind your topics: DataForSEO's AI search volume (US, "
+                           "English) for each topic's head terms and the searches ChatGPT ran for its prompts. "
+                           "Branded and navigational searches are left out. An estimate, not a count."),
                  dict(label="Won", value=f"{tot['won'] / tot['demand'] * 100:.0f}%", sub=f"{int(tot['won']):,}",
-                      help="Demand × positive share"),
+                      help="Demand you already win: each topic's demand × its positive share (answers that champion or "
+                           "shortlist you). In brackets: monthly searches."),
                  dict(label="At risk", value=f"{tot['at_risk'] / tot['demand'] * 100:.0f}%", sub=f"{int(tot['at_risk']):,}",
-                      help="Demand × negative share"),
+                      help="Demand where you're named but with a mixed or discouraging verdict: each topic's demand × its "
+                           "negative share. Fix what the answers say. In brackets: monthly searches."),
                  dict(label="Open", value=f"{tot['open'] / tot['demand'] * 100:.0f}%", sub=f"{int(tot['open']):,}",
-                      help="Demand × share of answers that don't name you"),
-                 dict(label="Topics", value=f"{len(tt)}")])
+                      help="Demand where you're absent: each topic's demand × the share of its answers that don't name "
+                           "you. Won, at risk and open don't add up to 100%: the rest is demand where you're named "
+                           "neutrally or not yet judged. In brackets: monthly searches."),
+                 dict(label="Topics", value=f"{len(tt)}",
+                      help="Topics from config/topics.csv with a demand estimate. Per-topic detail is on the AI TAM tab.")])
         top = tt.sort_values("opportunity", ascending=False).head(10)
         long = top.melt(id_vars=["topic"], value_vars=["won", "other", "at_risk", "open"], var_name="part", value_name="v")
         names = {"won": "Won", "other": "Named (neutral / not scored)", "at_risk": "At risk", "open": "Open"}
@@ -292,12 +317,23 @@ def overview(st, con, F: dict, PREV: dict | None, grain: str, kpi_row, layered) 
     active = {p.prompt_id for p in config.load_prompts()}
     pt_ = pt_[pt_["prompt_id"].isin(active)]
     vis = pt_[~pt_["branded"] & pt_["competitor_of"].isna()]
-    kpi_row([dict(label="Active prompts", value=f"{len(pt_):,}"),
-             dict(label="Visibility prompts", value=f"{len(vis):,}"),
-             dict(label="Brand sentiment", value=f"{int(pt_['branded'].sum()):,}"),
-             dict(label="Competitor sentiment", value=f"{int(pt_['competitor_of'].notna().sum()):,}"),
-             dict(label="Topics", value=f"{vis['topic'].nunique()}"),
-             dict(label="Goals · personas", value=f"{pt_['goal'].nunique()} · {pt_['persona'].nunique()}")])
+    kpi_row([dict(label="Active prompts", value=f"{len(pt_):,}",
+                  help="Prompts in config/prompts.csv that are sent to ChatGPT on every run: visibility + brand "
+                       "sentiment + competitor sentiment."),
+             dict(label="Visibility prompts", value=f"{len(vis):,}",
+                  help="Prompts that name no brand, such as a buyer asking for options. Only these count towards "
+                       "visibility, share of voice and the AI TAM."),
+             dict(label="Brand sentiment", value=f"{int(pt_['branded'].sum()):,}",
+                  help="Prompts that name you. You're always in the answer, so they measure what ChatGPT says "
+                       "about you, not whether you appear."),
+             dict(label="Competitor sentiment", value=f"{int(pt_['competitor_of'].notna().sum()):,}",
+                  help="Prompts that name a competitor, to compare what ChatGPT says about them with what it says "
+                       "about you."),
+             dict(label="Topics", value=f"{vis['topic'].nunique()}",
+                  help="Distinct topics (config/topics.csv) covered by the visibility prompts."),
+             dict(label="Goals · personas", value=f"{pt_['goal'].nunique()} · {pt_['persona'].nunique()}",
+                  help="Business goals and buyer personas the active prompts map to, set per prompt by the rules "
+                       "in config/goals.yaml.")])
     c1, c2 = st.columns(2)
     gp = vis.groupby(["goal", "persona"]).size().reset_index(name="prompts")
     gp["Goal"] = gp["goal"].map(labels)

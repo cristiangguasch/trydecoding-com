@@ -36,7 +36,7 @@ CREATE TABLE IF NOT EXISTS citations (
     title    VARCHAR,
     is_own   BOOLEAN,
     brand    VARCHAR,             -- brand that owns the cited domain (brands.yaml), if any
-    kind     VARCHAR              -- own | competitor | docs | listicle/comparison | review | video | community | news | other
+    kind     VARCHAR              -- own | own (docs) | competitor | competitor (docs) | docs (other vendors) | other vendor | reference/research | listicle/comparison | review | video | community | news | other
 );
 CREATE TABLE IF NOT EXISTS tasks (
     task_id      VARCHAR PRIMARY KEY,

@@ -117,10 +117,17 @@ def competitor_tiers(con, f: dict) -> pd.DataFrame:
         WHERE {w} AND j.model <> 'rule' GROUP BY 1, 2""", a).fetchdf()
 
 
+# A docs folder is shown apart from its site: trydecoding.com/docs/ and ahrefs.com/docs/ are not the marketing site.
+_DOCS_DOMAIN = r"""(CASE WHEN NOT regexp_matches(c.domain, '^(docs?|documentation|developers?|learn)\.')
+                        AND regexp_matches(coalesce(regexp_extract(c.url, '^https?://[^/]+(/[^?#]*)', 1), ''),
+                                '^/(docs?|documentation|manual)(/|$)')
+                       THEN c.domain || '/docs' ELSE c.domain END)"""
+
+
 def citation_domains(con, f: dict, top: int = 25) -> pd.DataFrame:
     w, a = _filters(f)
     return con.execute(f"""
-        SELECT c.domain, mode(c.brand) AS brand, mode(c.kind) AS kind, bool_or(c.is_own) AS own, count(*) AS citations,
+        SELECT {_DOCS_DOMAIN} AS domain, mode(c.brand) AS brand, mode(c.kind) AS kind, bool_or(c.is_own) AS own, count(*) AS citations,
                count(DISTINCT r.prompt_id) AS prompts, avg(c.rank) AS avg_rank
         FROM citations c JOIN runs r USING (run_id) WHERE {w}
         GROUP BY 1 ORDER BY citations DESC LIMIT {int(top)}""", a).fetchdf()

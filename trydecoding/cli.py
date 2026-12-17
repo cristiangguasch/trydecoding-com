@@ -153,6 +153,11 @@ def cmd_ai_keywords(a):
     _print(ai_data.keyword_volume(kws, dry_run=a.dry_run))
 
 
+def cmd_search_trends(a):
+    from . import search_trends
+    _print(search_trends.run(dry_run=a.dry_run, groups=a.group or None))
+
+
 def cmd_tam(a):
     from . import tam
     _print(tam.build(per_topic=a.per_topic, days=a.days, dry_run=a.dry_run))
@@ -295,6 +300,11 @@ def main(argv=None):
     s.add_argument("--file", help="one keyword per line (default config/ai_keywords.txt)")
     s.add_argument("--dry-run", action="store_true", help="show the cost, call nothing")
     s.set_defaults(fn=cmd_ai_keywords)
+
+    s = sub.add_parser("search-trends", help="Search Trends: Google Trends for config/search_trends.yaml (DataForSEO)")
+    s.add_argument("--group", action="append", help="only this group (repeatable); default all")
+    s.add_argument("--dry-run", action="store_true", help="show the cost, call nothing")
+    s.set_defaults(fn=cmd_search_trends)
 
     s = sub.add_parser("tam", help="AI TAM: AI search volume and intent for each topic's fan-out queries")
     s.add_argument("--per-topic", type=int, default=50, help="most frequent fan-out queries kept per topic")

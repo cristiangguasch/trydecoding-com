@@ -1,0 +1,103 @@
+# Search Trends: Google Trends through DataForSEO (Keywords Data API, google_trends/explore).
+# A group of up to 5 keywords is one request (about $0.011); a longer group is split into several requests. Google scales the keywords of a request against
+# each other (0-100, 100 = the most searched term in that group at its peak), so numbers are only comparable inside
+# a group. To compare groups, most groups start with the same anchor term, and the dashboard's "One scale" view
+# rescales every group through shared terms (the anchor, or a bridge term like semrush that sits in two groups).
+# Groups that share no usable term with the rest stay on their own scale.
+# Fetch:  uv run trydecoding search-trends          Cost first:  uv run trydecoding search-trends --dry-run
+# One group:  uv run trydecoding search-trends --group "AI visibility"
+#
+# EXAMPLE CONFIG: Decoding tracking itself against other AI visibility tools. Replace the groups with your own brand,
+# your competitors (brands.yaml) and your category terms (category_terms.yaml).
+location_code: 2840      # United States (DataForSEO location code)
+language_code: en
+years: 5                 # how far back to fetch (weekly data, up to 5 years)
+# The anchor is repeated in most groups and sets the shared scale (its 5-year peak = 100). Pick a term with steady
+# search volume: usually your brand. A brand that is new or a common word (like "Decoding") reads as 0 or as noise
+# in Google Trends, so this example anchors on a category term instead.
+anchor: ai visibility
+# Sections: how the dashboard files the groups below (a group not listed is shown under "Other").
+sections:
+  "Your brand": ["Your brand"]
+  "Competitors": ["All competitors", "AI visibility trackers", "More trackers", "SEO suites", "Content tools"]
+  "Categories": ["AI visibility", "GEO and AEO", "LLM SEO"]
+groups:
+  # --- Your brand: every name from brands.yaml. A group longer than 5 terms is sent in several requests that each
+  # repeat the anchor, and put back on one scale; you see and edit it as a single group. ---
+  "Your brand":
+    - ai visibility
+    - trydecoding
+    - try decoding
+    - decoding ai
+  # --- ALL competitors in one group (every competitor in brands.yaml). Large terms (semrush, hubspot...) are linked
+  # through a small anchor number, so their levels are approximate; the groups below split the same competitors
+  # into small, finer groups. ---
+  "All competitors":
+    - ai visibility
+    - profound ai
+    - peec ai
+    - otterly ai
+    - athenahq
+    - scrunch ai
+    - goodie ai
+    - evertune
+    - rankscale
+    - bluefish ai
+    - ziptie
+    - semrush
+    - ahrefs
+    - conductor seo
+    - brightedge
+    - similarweb
+    - hubspot
+    - moz
+    - writesonic
+    - airops
+    - surfer seo
+    - clearscope
+    - jasper ai
+  # --- Competitors (brands.yaml), four per group next to the anchor ---
+  "AI visibility trackers":
+    - ai visibility
+    - profound ai
+    - peec ai
+    - otterly ai
+    - athenahq
+  "More trackers":
+    - ai visibility
+    - scrunch ai
+    - goodie ai
+    - evertune
+    - rankscale
+  # --- Large SEO suites: semrush is the bridge term between these groups ---
+  "SEO suites":
+    - semrush
+    - ahrefs
+    - moz
+    - similarweb
+    - brightedge
+  "Content tools":
+    - semrush
+    - writesonic
+    - surfer seo
+    - clearscope
+    - jasper ai
+  # --- Category terms (config/category_terms.yaml) ---
+  "AI visibility":
+    - ai visibility
+    - ai visibility tool
+    - ai search monitoring
+    - llm brand monitoring
+    - ai visibility tracking
+  "GEO and AEO":
+    - ai visibility
+    - generative engine optimization
+    - geo seo
+    - answer engine optimization
+    - aeo
+  "LLM SEO":
+    - ai visibility
+    - llm seo
+    - chatgpt seo
+    - ai search optimization
+    - ai seo

@@ -32,8 +32,8 @@ Each answer then gets one recommended **action**.
 #### Navigation
 The sidebar opens on **🏠 Overview**, then groups tabs by question: **Visibility** (Trends, Prompts & actions, Tier
 ladder), **Competition** (Competitors, Competitor sentiment), **Your brand** (Brand sentiment, Positioning, Accuracy),
-**Sources** (Citations, Answer breakdown, Fan-out queries), **Demand & market** (AI TAM, AI Keywords, LLM Mentions),
-**Impact** (AI referrals from GA4, Agent readiness) and **Help**.
+**Sources** (Citations, Answer breakdown, Fan-out queries), **Demand & market** (AI TAM, AI Keywords, Search Trends, LLM Mentions),
+**Impact** (AI referrals from GA4, Agent readiness), **Report** and **Help**.
 
 #### The filters (top of every tab)
 | Filter | What it does |
@@ -184,9 +184,45 @@ failure there leaves the day's answers and tiers in place.
 the judge also scores the tier of up to 5 competitors per answer, so you can see who gets championed.
 
 #### 🔗 Citations
-Which sources ChatGPT uses: **page types** (own, competitor, listicle/comparison, review, community, news, docs,
-video, other), **most-cited domains**, **whose pages get cited** (your domains vs competitors') and **most-cited
-pages**. Listicles and reviews that keep getting cited are outreach targets.
+Which sources ChatGPT uses: **page types**, **most-cited domains**, **whose pages get cited** (your domains vs
+competitors') and **most-cited pages**. Listicles and reviews that keep getting cited are outreach targets.
+
+**Page types.** Every cited URL gets one type, by the first rule that matches (brand domains in `config/brands.yaml`
+win over guesses from the URL):
+
+| Type | What it is |
+|---|---|
+| **own** | Your pages that aren't documentation: the site, blog, support, your GitHub org. |
+| **own (docs)** | Your documentation: a `docs.` host (`docs.trydecoding.com`) or a `/docs/` folder (`trydecoding.com/docs/…`). |
+| **competitor** | A page on a competitor's domain that isn't documentation (`tryprofound.com`, `peec.ai/pricing`, `semrush.com/features/…`). |
+| **competitor (docs)** | A competitor's documentation: a `docs.`, `doc.`, `documentation.`, `developer.` or `developers.` host, `learn.microsoft.com`, or a `/docs/`, `/doc/`, `/documentation/` or `/manual/` folder (`docs.peec.ai`, `ahrefs.com/docs/`, `developers.hubspot.com`). |
+| **listicle/comparison** | Best-of lists and comparisons: the URL has *vs*, *alternative*, *comparison*, *best-*, *top-10* and the like. |
+| **review** | Review and analyst sites: G2, Gartner, TrustRadius, Capterra, PeerSpot, DB-Engines, StackShare. |
+| **community** | Forums and social posts: Reddit, Stack Overflow, Hacker News, dev.to, Medium, Hashnode, LinkedIn, GitHub. |
+| **news** | Tech and business press: TechCrunch, The Register, InfoQ, TechTarget, ITPro, WSJ, Reuters, Wired and similar. |
+| **reference/research** | Neutral reference: Wikipedia, arXiv, ACM/IEEE, OWASP, PCI, NIST, RFCs, `.gov` and `.edu` sites. |
+| **docs (other vendors)** | Documentation of tracked vendors that aren't competitors (in the example config: DataForSEO, Yoast, Screaming Frog…) and other docs-style sites. |
+| **other vendor** | Non-docs pages of those tracked non-competitor vendors. |
+| **video** | YouTube and Vimeo. |
+| **other** | Everything unmatched: mostly small vendor blogs and tutorial sites. Add a domain to `brands.yaml` or the lists in `trydecoding/extract.py` to give it a type. |
+
+**Most-cited domains** groups pages by domain, but a docs folder is listed on its own line: `trydecoding.com/docs`
+is separate from `trydecoding.com`, and `ahrefs.com/docs` from `ahrefs.com`. Docs hosts (`docs.peec.ai`) already
+have their own line.
+
+After editing `brands.yaml` or the rules, run `uv run trydecoding reclassify` (re-tags stored citations, no API calls). New
+answers are tagged when they're collected.
+
+The **📝 Report** page uses the same types in its Citations section and bolds your own rows.
+
+#### 📝 Report
+Builds a markdown report for the period in the filter bar. Pick **Period → Custom** for any date range, and set the
+comparison, market, topic, goal and persona the same way. Click **Generate report**, read it on the page, then
+**Download .md**. Sections: summary, recommendations, key metrics against the comparison, tiers, weekly trend,
+visibility by topic, competitors, citations (page types and top domains), accuracy, top actions by prompt, fan-out
+queries, annotations in the period and data notes. The numbers come from the same queries as the tabs, so they
+match; the recommendations are rules over those numbers (wrong claims, negative framing, a visibility drop, weak
+topics, third-party lists, a rival ahead of you, priority actions), not model output. Code: `trydecoding/report.py`.
 
 #### 🔎 Fan-out queries
 The web searches ChatGPT ran behind the scenes to build its answers. Pages that rank for these queries get cited, so
@@ -262,6 +298,37 @@ see its keywords. Refresh with `uv run trydecoding tam` (about $0.20). Read it a
 Topics come from `config/topics.csv`, which gives every prompt a clean topic and a category. The Topic filter shows
 them as *Category › Topic*. Edit the file by hand; the dashboard reads it on every load.
 
+#### 🔍 Search Trends
+Google search interest over time, from Google Trends through DataForSEO (Keywords Data API). It is **Google search,
+not ChatGPT**: it shows whether a brand or category is gaining or losing attention, next to AI Keywords for AI demand.
+The groups in `config/search_trends.yaml` are filed in sections (the **Show** filter):
+- **Your brand**: one group with your names from `brands.yaml`.
+- **Competitors**: an **All competitors** group with every competitor in `brands.yaml`, and the same competitors
+  split into small groups of similar size, which give finer numbers (search a vendor under a clear name, such as
+  "profound ai" rather than "profound").
+- **Categories**: the category terms from `config/category_terms.yaml`.
+
+Google Trends takes **at most 5 terms per request**, so a bigger group is fetched in several requests that each
+repeat the anchor and a bridge term (the biggest term so far), and are put back on one scale through them; you
+still see and edit it as one group. Each request costs about $0.011, US and English, 5 years of weekly data. Very
+large terms are linked through a small number in Google's data, so their level in the big groups is approximate;
+the smaller groups read finer.
+
+**Why groups.** Google scales the terms of a request against each other, 0 to 100, so a number is only comparable
+inside its group. Most groups therefore start with the same **anchor** term (`anchor:` in the file; usually your
+brand, or a steady category term if your brand is new or a common word). The **One scale** view links every group
+through the terms they share, and a bridge term in two groups reaches large terms where the anchor would read as 0.
+Everything is then an index where the anchor's 5-year peak is 100. **Within a group** shows Google's own 0 to 100 for
+one group. A **~** in the ± column means a term was linked through a tiny number in Google's data (under 5 of 100),
+so its level is approximate; its trend is still reliable. Groups with no shared term stay on their own scale. Weeks
+too small for Google to report count as 0, so very small terms read as flat.
+
+The table shows, per keyword, the latest four weeks, the same weeks a year earlier, the percent change and the 5-year
+peak. The chart has a range, smoothing and log-scale choice (log makes small terms readable next to big ones); click a
+legend name to isolate a line. Your own names are blue. Refresh with **▶ Refresh data** or
+`uv run trydecoding search-trends` (`--dry-run` shows the cost, `--group` fetches one group). Code:
+`trydecoding/search_trends.py`, `dashboard/ai_tabs.py`.
+
 #### 🗣 LLM Mentions
 Searches **DataForSEO's own database of real AI answers** (ChatGPT: US, English) for a name, e.g. "Decoding". These
 are not your tracked prompts, so use it to find questions worth tracking. Shows how many answers mention the name,
@@ -325,7 +392,7 @@ Answers not scored yet get *Protect* (named first) or *Compete* (named lower), f
                                   "Domains": ", ".join(b.domains)} for b in bs])
 
         st.markdown(f"#### Competitors ({len(comps)})\nShown on the Competitors tab, scored by the judge, and their "
-                    "pages tagged *competitor* in Citations.")
+                    "pages tagged *competitor* in Citations; their documentation (a `docs.`/`developer.` host, `learn.microsoft.com` or a `/docs/` folder, e.g. `ahrefs.com/docs/`) is tagged *competitor (docs)*.")
         st.dataframe(table(comps), hide_index=True, use_container_width=True)
         st.markdown(f"#### Other tracked brands ({len(others)})\nNot competitors, but counted as brand mentions in "
                     "share of voice (Profound counted them too).")

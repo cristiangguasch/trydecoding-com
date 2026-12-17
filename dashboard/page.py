@@ -13,7 +13,7 @@ import pandas as pd
 import streamlit as st
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from trydecoding import annotations, collector, config, db, metrics, segments  # noqa: E402
+from trydecoding import annotations, collector, config, db, metrics, report, segments  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ai_tabs  # noqa: E402
 import insights  # noqa: E402
@@ -63,11 +63,30 @@ st.markdown("""<style>
 .st-key-hdr [data-testid="stMarkdownContainer"] p {margin-bottom: 0;}
 /* Streamlit pulls markdown up by -1rem, which let the summary line hang over the bar's bottom border */
 .st-key-hdr [data-testid="stMarkdownContainer"] {margin-bottom: 0 !important;}
+/* filter dropdowns: the option list was only as wide as its narrow field, so topic names were cut off; let it grow
+   to fit the longest option (up to the window) and wrap anything longer */
+[data-testid="stMultiSelectDropdown"], [data-testid="stSelectboxDropdown"] {
+    width: max-content !important; min-width: min(34rem, 95vw) !important; max-width: 95vw !important;}
+[data-testid="stMultiSelectDropdown"] [role="option"], [data-testid="stSelectboxDropdown"] [role="option"] {
+    white-space: normal !important; overflow: visible !important; text-overflow: clip !important; height: auto !important;}
+[data-testid="stMultiSelectDropdown"] [role="option"] *, [data-testid="stSelectboxDropdown"] [role="option"] * {
+    white-space: normal !important; overflow: visible !important; text-overflow: clip !important;}
+/* selected topic tags show their whole name too */
+.st-key-hdr [data-baseweb="tag"] {max-width: 100% !important;}
+.st-key-hdr [data-baseweb="tag"] span {max-width: none !important;}
 /* compact KPI cards */
-.kpis {display: flex; gap: 0.5rem; flex-wrap: wrap; margin: 0.25rem 0 0.75rem;}
+.kpis {display: flex; gap: 0.5rem; flex-wrap: wrap; margin: 0.25rem 0 0.75rem; position: relative;}
 .kpi {flex: 1 1 0; min-width: 118px; border: 1px solid rgba(49, 51, 63, 0.12); border-radius: 0.5rem;
       padding: 0.3rem 0.6rem 0.25rem;}
-.kpi .l {font-size: 0.75rem; color: #6b6f76; white-space: nowrap; cursor: help;}
+.kpi .l {font-size: 0.75rem; color: #6b6f76; white-space: nowrap;}
+/* the tooltip hangs under the row, from the row's left or right edge, so it can never leave the page */
+.kpi.has-tip {cursor: help;}
+.kpi .tip {display: none; position: absolute; z-index: 1000; top: calc(100% - 2px); left: 0; width: max-content;
+           max-width: min(360px, 100%); padding: 0.5rem 0.65rem; border-radius: 0.4rem; background: #262730;
+           color: #fff; font-size: 0.75rem; font-weight: 400; line-height: 1.4; white-space: normal;
+           box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);}
+.kpi:nth-last-child(-n+3):not(:nth-child(-n+2)) .tip {left: auto; right: 0;}
+.kpi:hover .tip, .kpi:focus .tip, .kpi:focus-within .tip {display: block;}
 .kpi .v {font-size: 1.3rem; font-weight: 600; line-height: 1.35;}
 .kpi .v small {font-size: 0.78rem; color: #9a9da3; font-weight: 400;}
 .kpi .d {font-size: 0.72rem;} .kpi .up {color: #008a17;} .kpi .down {color: #dc3c3d;} .kpi .flat {color: #9a9da3;}
@@ -96,8 +115,9 @@ SECTIONS = {
     "Competition": ["🥊 Competitors", "🧪 Competitor sentiment"],
     "Your brand": ["💬 Brand sentiment", "🎯 Positioning", "✅ Accuracy"],
     "Sources": ["🔗 Citations", "🔢 Answer breakdown", "🔎 Fan-out queries"],
-    "Demand & market": ["🌍 AI TAM", "🔑 AI Keywords", "🗣 LLM Mentions"],
+    "Demand & market": ["🌍 AI TAM", "🔑 AI Keywords", "🔍 Search Trends", "🗣 LLM Mentions"],
     "Impact": ["📊 AI referrals (GA4)", "🤖 Agent readiness"],
+    "Report": ["📝 Report"],
     "Help": ["📖 Documentation"],
 }
 PAGES = [x for v in SECTIONS.values() for x in v]
@@ -125,10 +145,11 @@ with st.sidebar:
     if change_date is not None:
         st.caption(f"Tracking changed on **{change_date.date()}**. Marked on every chart.")
 
-if PAGE in ("📖 Documentation", "🗣 LLM Mentions", "🔑 AI Keywords", "🤖 Agent readiness"):  # own data: no filters
+if PAGE in ("📖 Documentation", "🗣 LLM Mentions", "🔑 AI Keywords", "🔍 Search Trends", "🤖 Agent readiness"):  # own data: no filters
     st.subheader(PAGE)
     {"📖 Documentation": lambda: docs.render(st, S, con), "🗣 LLM Mentions": lambda: ai_tabs.mentions(st, con),
-     "🔑 AI Keywords": lambda: ai_tabs.keywords(st, con), "🤖 Agent readiness": lambda: impact.agent_tab(st)}[PAGE]()
+     "🔑 AI Keywords": lambda: ai_tabs.keywords(st, con),
+     "🔍 Search Trends": lambda: ai_tabs.search_trends(st, con), "🤖 Agent readiness": lambda: impact.agent_tab(st)}[PAGE]()
     st.stop()
 
 # ---------------- filters (top row) ----------------
@@ -384,10 +405,11 @@ def kpi_row(items: list[dict]) -> None:
             cls = "flat" if not (up or down) else ("up" if good else "down")
             d = ("▲ " if up else "▼ " if down else "") + d.lstrip("+-")
         sub = f" <small>({escape(str(it['sub']))})</small>" if it.get("sub") else ""
-        cells.append(f"<div class='kpi' title='{escape(it.get('help', ''), quote=True)}'>"
-                     f"<div class='l'>{escape(it['label'])}{' ⓘ' if it.get('help') else ''}</div>"
+        tip = f"<div class='tip' role='tooltip'>{escape(it['help'])}</div>" if it.get("help") else ""
+        cells.append(f"<div class='kpi{' has-tip' if tip else ''}'{' tabindex=\"0\"' if tip else ''}>"
+                     f"<div class='l'>{escape(it['label'])}{' ⓘ' if tip else ''}</div>"
                      f"<div class='v'>{escape(str(it['value']))}{sub}</div>"
-                     f"<div class='d {cls}'>{escape(d) if d else '&nbsp;'}</div></div>")
+                     f"<div class='d {cls}'>{escape(d) if d else '&nbsp;'}</div>{tip}</div>")
     st.markdown(f"<div class='kpis'>{''.join(cells)}</div>", unsafe_allow_html=True)
 
 
@@ -399,7 +421,7 @@ HDR_LINE.markdown(f"<div class='hdrline'>{start} → {end} · {', '.join(region)
             f"{'no comparison' if PREV is None else f'compared with {c0} → {c1}'}</div>", unsafe_allow_html=True)
 
 if PAGE in ("💬 Brand sentiment", "🧪 Competitor sentiment", "🌍 AI TAM", "🏠 Overview", "🎯 Positioning",
-            "📊 AI referrals (GA4)"):  # own KPIs; the visibility KPI row doesn't apply
+            "📊 AI referrals (GA4)", "📝 Report"):  # own KPIs; the visibility KPI row doesn't apply
     st.subheader(PAGE)
     if PAGE == "💬 Brand sentiment":
         insights.sentiment(st, con, F)
@@ -415,6 +437,24 @@ if PAGE in ("💬 Brand sentiment", "🧪 Competitor sentiment", "🌍 AI TAM", 
         annotations_editor("overview")
     elif PAGE == "📊 AI referrals (GA4)":
         impact.ga4_tab(st, con, F, kpi_row)
+    elif PAGE == "📝 Report":
+        st.caption("A markdown report of insights, data and recommendations for the period, comparison, markets, "
+                   "topics and goals chosen in the bar above. Pick **Custom** under Period for any date range.")
+        sig = (str(F["start"]), str(F["end"]), tuple(region), tuple(topic), tuple(goal), tuple(persona), tuple(names),
+               None if PREV is None else (str(c0), str(c1)))
+        clicked = st.button("Generate report", type="primary")
+        if clicked or st.session_state.get("report_sig") == sig:
+            if clicked or st.session_state.get("report_sig") != sig:  # a click always rebuilds
+                with st.spinner("Building report…"):
+                    st.session_state["report_md"] = report.build(con, F, PREV)
+                st.session_state["report_sig"] = sig
+            md = st.session_state["report_md"]
+            st.download_button("⬇ Download .md", md, file_name=f"ai-visibility-report_{start}_{end}.md",
+                               mime="text/markdown")
+            st.divider()
+            st.markdown(md)
+        else:
+            st.info("Choose the period above, then click **Generate report**.")
     else:
         {"🧪 Competitor sentiment": insights.competitor_sentiment, "🌍 AI TAM": insights.ai_tam}[PAGE](st, con, F)
     st.stop()
@@ -885,7 +925,7 @@ if PAGE == "🔗 Citations":
         l, r_ = st.columns([2, 3])
         with l:
             st.markdown("**What kind of pages ChatGPT cites**")
-            kinds["who"] = kinds["kind"].map(lambda x: "You" if x == "own" else "Other")
+            kinds["who"] = kinds["kind"].map(lambda x: "You" if x.startswith("own") else "Other")
             st.altair_chart(alt.Chart(kinds).mark_bar(cornerRadiusEnd=4).encode(
                 x=alt.X("n:Q", title=None), y=alt.Y("kind:N", sort="-x", title=None),
                 color=alt.Color("who:N", legend=None, scale=alt.Scale(domain=["You", "Other"], range=[BLUE, "#c4c4c4"])),

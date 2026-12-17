@@ -323,3 +323,176 @@ def keywords(st, con) -> None:
                  column_config={"ai_search_volume": st.column_config.NumberColumn("AI search volume", format="%d"),
                                 "trend": st.column_config.LineChartColumn("Last 12 months"),
                                 "fetched_at": st.column_config.DatetimeColumn("Fetched", format="YYYY-MM-DD")})
+
+
+# ---------------- 🔍 Search Trends ----------------
+_PALETTE = ["#f47230", "#00b894", "#f2a600", "#ee7fac", "#6a4ce2", "#008a17", "#ec4647", "#9c9c9c"]
+
+
+def _frames(d: pd.DataFrame, order: list[str]) -> dict[str, pd.DataFrame]:
+    """One weekly table per group (rows = weeks, columns = keywords). Weeks Google leaves out count as 0."""
+    out = {}
+    for g in order:
+        x = d[d["grp"] == g]
+        if x.empty:
+            continue
+        w = x.pivot_table(index="date", columns="keyword", values="value", aggfunc="max").sort_index().fillna(0)
+        out[g] = w
+    return out
+
+
+def link_scales(frames: dict[str, pd.DataFrame], weeks: int = 104) -> tuple[dict, dict]:
+    """Factor per group that puts every group on the first group's scale, found through shared keywords.
+
+    Google scales each request on its own, so a term that sits in two groups (the anchor, or a bridge term)
+    gives the ratio between them: factor_B = factor_A * mean_A(term) / mean_B(term). The shared term with the
+    largest smaller mean is used, since small integers are the coarsest. Returns (factors, info): info[group] is
+    (linked through, its mean in the weaker group); groups that share nothing are left out of factors.
+    """
+    names = list(frames)
+    if not names:
+        return {}, {}
+    means = {g: f.tail(weeks).mean() for g, f in frames.items()}
+    factors, info = {names[0]: 1.0}, {names[0]: (None, None)}
+    while True:
+        best = None
+        for a in list(factors):
+            for b in names:
+                if b in factors:
+                    continue
+                for k in set(means[a].index) & set(means[b].index):
+                    lo = min(means[a][k], means[b][k])
+                    if lo > 0 and (best is None or lo > best[0]):
+                        best = (lo, a, b, k)
+        if not best:
+            break
+        lo, a, b, k = best
+        factors[b] = factors[a] * means[a][k] / means[b][k]
+        info[b] = (k, round(lo, 1))
+    return factors, info
+
+
+def search_trends(st, con) -> None:
+    """Google Trends (via DataForSEO) for the groups in config/search_trends.yaml. Reads its own tables."""
+    from trydecoding import search_trends as stx
+    cfg = stx.load_config()
+    est = stx.run(dry_run=True)
+    st.caption("**Google search interest over time** for the keyword groups in `config/search_trends.yaml`, from Google "
+               "Trends through DataForSEO. Google scales each group of up to 5 terms on its own (0 to 100, 100 = the "
+               "most searched term in the group at its peak). **One scale** links the groups through terms they share "
+               f"(the anchor, {cfg['anchor'] or 'the first term'}, and bridge terms) so every brand and category sits on one chart. It is "
+               "Google search, not ChatGPT: see AI Keywords for AI demand.")
+    c1, c2 = st.columns([3, 1], vertical_alignment="bottom")
+    c1.markdown(f"Groups: `config/search_trends.yaml` · **{est['groups']} groups, {est['keywords']} keywords, {est['requests']} requests** · "
+                f"cost to refresh: **about ${est['estimated_cost_usd']:.2f}**")
+    with c2.popover("▶ Refresh data", disabled=not cfg["groups"], use_container_width=True):
+        st.markdown(f"Fetch **{est['groups']} groups** in {est['requests']} requests ({cfg['years']} years, US) for about "
+                    f"**${est['estimated_cost_usd']:.2f}**?")
+        if st.button("Fetch now", type="primary", key="trends_fetch"):
+            _spawn(st, ["search-trends"], "search_trends")
+
+    if not _has(con, "search_trends") or not con.execute("SELECT count(*) FROM search_trends").fetchone()[0]:
+        st.info("No trend data yet. Check `config/search_trends.yaml`, then run `uv run trydecoding search-trends --dry-run` "
+                "for the cost and `uv run trydecoding search-trends` to fetch (or **▶ Refresh data** above).")
+        return
+    d = con.execute("SELECT grp, keyword, date, value, fetched_at FROM search_trends").df()
+    d["date"] = pd.to_datetime(d["date"])
+    order = [g for g in cfg["groups"] if g in set(d["grp"])]
+    frames = _frames(d, order)
+    last = max(f.index.max() for f in frames.values())
+    names = _own_names()
+    own = {n for n in names if len(n) > 4}
+    is_own = lambda k: k in names or any(o in k for o in own)  # noqa: E731
+    anchor = cfg["anchor"]
+
+    top = st.columns([2, 2, 2, 2, 2], vertical_alignment="bottom")
+    mode = top[0].radio("View", ["One scale", "Within a group"], horizontal=True, key="trends_mode")
+    sections = {k: [g for g in v if g in frames] for k, v in cfg["sections"].items()}
+    sections = {k: v for k, v in sections.items() if v}
+    section = top[1].selectbox("Show", ["All"] + list(sections), key="trends_section",
+                               help="Your brand: every name and product name of yours. Competitors, Categories.")
+    in_section = [g for g in order if section == "All" or g in sections.get(section, [])]
+    span = top[2].selectbox("Range", ["Last 12 months", "Last 3 years", "Last 5 years"], key="trends_range")
+    smooth = top[3].selectbox("Smoothing", ["None", "4-week average", "12-week average"], index=1, key="trends_smooth")
+    n = {"4-week average": 4, "12-week average": 12}.get(smooth, 1)
+    years = {"Last 12 months": 1, "Last 3 years": 3, "Last 5 years": 5}[span]
+
+    if mode == "Within a group":
+        grp = top[4].selectbox("Group", in_section, key="trends_group")
+        w = frames[grp]
+        kws = [k for k in cfg["groups"].get(grp, []) if k in w.columns]
+        scaled = w[kws]
+        axis = "Interest (0–100, within this group)"
+        approx = {}
+    else:
+        factors, info = link_scales(frames)
+        best = {}  # keyword -> (mean, group): read each term from the group where it is biggest (finest integers)
+        for g, f in frames.items():
+            if g not in factors:
+                continue
+            for k, m in f.tail(104).mean().items():
+                if k not in best or m > best[k][0]:
+                    best[k] = (m, g)
+        scaled = pd.DataFrame({k: frames[g][k] * factors[g] for k, (m, g) in best.items()}).sort_index().fillna(0)
+        # The anchor's own peak is 100 on this scale (it sits in most groups)
+        ref = scaled[anchor].max() if anchor in scaled and scaled[anchor].max() > 0 else 100
+        scaled = scaled * (100 / ref)
+        shown_kws = {k for g in in_section for k in frames[g].columns}
+        kws = [k for k in scaled.columns if k in shown_kws]
+        axis = f"Index ({anchor}'s 5-year peak = 100)" if anchor in scaled else "Index (peak = 100)"
+        approx = {k: info[g][1] for k, (m, g) in best.items() if g in info and info[g][1] is not None and info[g][1] < 5}
+        unlinked = [g for g in in_section if g not in factors]
+        if unlinked:
+            st.caption("Not on the shared scale (no term in common with the other groups): " + ", ".join(unlinked)
+                       + ". View them with **Within a group**.")
+
+    rows = []
+    for k in kws:
+        s_ = scaled[k]
+        now = s_[s_.index > last - pd.Timedelta(weeks=4)].mean()
+        ago = s_[(s_.index > last - pd.Timedelta(weeks=56)) & (s_.index <= last - pd.Timedelta(weeks=52))].mean()
+        sm = s_.rolling(n, min_periods=1).mean() if n > 1 else s_
+        sm = sm[sm.index >= last - pd.DateOffset(years=years)]
+        rows.append(dict(keyword=k, mine="yours" if is_own(k) else "", now=now, year_ago=ago,
+                         change=(now / ago - 1) if ago and ago > 0 else None, peak=s_.max(),
+                         low_precision="~" if k in approx else "", trend=list(sm.round(1))))
+    t = pd.DataFrame(rows).sort_values("now", ascending=False).reset_index(drop=True)
+    fmt = "%.0f" if mode == "Within a group" else "%.1f"
+    st.dataframe(t, hide_index=True, use_container_width=True, height=min(520, 40 + 35 * len(t)), column_config={
+        "keyword": "Keyword", "mine": "",
+        "now": st.column_config.NumberColumn("Now (last 4 wks)", format=fmt),
+        "year_ago": st.column_config.NumberColumn("Year ago", format=fmt),
+        "change": st.column_config.NumberColumn("Change", format="percent", help="Now against the same weeks a year ago."),
+        "peak": st.column_config.NumberColumn("Peak (5 yrs)", format=fmt),
+        "low_precision": st.column_config.TextColumn("±", help="~ = linked to the scale through a tiny number (under 5 "
+                                                     "of 100) in Google's data, so treat the level as approximate."),
+        "trend": st.column_config.LineChartColumn("Trend (range)")})
+
+    pick_default = ([anchor] if anchor in kws else []) + [
+        k for k in t["keyword"] if k != anchor][:7 if section == "Your brand" else 5]
+    picked = st.multiselect("Lines on the chart", kws, default=pick_default if mode == "One scale" else kws,
+                            key=f"trends_pick_{mode}_{section}_{grp if mode == 'Within a group' else ''}")
+    logscale = st.checkbox("Log scale", value=True, key="trends_log",
+                           help="Makes small terms readable next to big ones.") if mode == "One scale" else False
+    if picked:
+        sm = scaled[picked].rolling(n, min_periods=1).mean() if n > 1 else scaled[picked]
+        sm = sm[sm.index >= last - pd.DateOffset(years=years)]
+        if logscale:
+            sm = sm.clip(lower=0.1)
+        long = sm.reset_index().melt("date", var_name="keyword", value_name="interest")
+        others = iter(_PALETTE)
+        colors = ["#257de0" if is_own(k) else next(others, "#9c9c9c") for k in picked]
+        sel = alt.selection_point(fields=["keyword"], bind="legend")
+        ch = alt.Chart(long).mark_line(strokeWidth=2).encode(
+            x=alt.X("date:T", title=None),
+            y=alt.Y("interest:Q", title=axis, scale=alt.Scale(type="log" if logscale else "linear", zero=not logscale)),
+            color=alt.Color("keyword:N", scale=alt.Scale(domain=picked, range=colors),
+                            legend=alt.Legend(orient="bottom", title=None, columns=4)),
+            opacity=alt.condition(sel, alt.value(1), alt.value(0.15)),
+            tooltip=[alt.Tooltip("date:T", title="Week of"), "keyword:N", alt.Tooltip("interest:Q", format=".1f")]
+        ).add_params(sel).properties(height=360)
+        st.altair_chart(ch, use_container_width=True)
+    runs = con.execute("SELECT sum(cost) FROM search_trend_runs").fetchone() if _has(con, "search_trend_runs") else (None,)
+    st.caption(f"Weekly data to {last:%Y-%m-%d} · fetched {d['fetched_at'].max():%Y-%m-%d} · spent on trends so far: "
+               f"${(runs[0] or 0):.2f}. Weeks too small for Google to report count as 0. Click a name in the legend "
+               "to isolate a line. Command line: `uv run trydecoding search-trends`.")
