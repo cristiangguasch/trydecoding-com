@@ -110,6 +110,93 @@ def competitors(con, f: dict, top: int = 15) -> pd.DataFrame:
         FROM m, tot, allm GROUP BY brand ORDER BY answers_named DESC LIMIT {int(top)}""", a + a).fetchdf()
 
 
+REC_TIERS = ["championed", "shortlisted", "neutral", "mixed", "discouraged", "not_mentioned"]
+# Weighted score: being THE pick counts double being one of a few options; neutral, mixed, discouraged and not
+# mentioned count nothing (a warning is not a win).
+REC_WEIGHTS = {"championed": 1.0, "shortlisted": 0.5}
+
+
+def recommendation_share(con, f: dict, demand: dict | None = None, min_judged: int = 30,
+                         min_topic_judged: int = 10) -> pd.DataFrame:
+    """Recommendation share per brand: the share of answers that champion or shortlist it, with its tier breakdown,
+    plus a weighted score.
+
+    Only days the judge has scored count, as in kpis(). Yours is exact: every answer has a tier, not-mentioned included.
+    The judge grades competitors only in answers that name you, so theirs is an estimate: how often the brand is
+    named (from every answer) x its tier mix in the answers where it was graded. Brands graded fewer than
+    `min_judged` times are left out.
+
+    weighted: per topic, the average of REC_WEIGHTS over its answers, then averaged over topics weighted by
+    `demand` (topic -> monthly AI searches, from the AI TAM); topics without demand are left out. Without demand,
+    every answer counts the same. A competitor's per-topic tier mix falls back to its overall mix where it was graded
+    fewer than `min_topic_judged` times in that topic.
+    Columns: brand, own, judged, one share per tier, rec_share, weighted; best rec_share first.
+    """
+    cfg = config.load()
+    own, comp = cfg.own_brand, cfg.competitors
+    t = tiers(con, f, by_date=True)
+    graded = t[~t.tier.isin(["unscored", "not_mentioned"])].groupby("date")["n"].sum()
+    days = [d for d, n in graded.items() if n > 0]
+    if not days:
+        return pd.DataFrame()
+    w, a = _filters(f)
+    w += " AND r.run_date IN (SELECT unnest(?))"
+    a = [*a, days]
+    # Yours, per topic: every answer with a known tier (not-mentioned included, unscored left out).
+    mine = con.execute(f"""
+        SELECT r.topic, coalesce(j.tier, CASE WHEN r.mentioned THEN 'unscored' ELSE 'not_mentioned' END) AS tier,
+               count(*) AS n
+        FROM runs r LEFT JOIN judgments j ON j.run_id = r.run_id AND j.brand = ?
+        WHERE {w} GROUP BY 1, 2""", [own, *a]).fetchdf()
+    mine = mine[mine.tier != "unscored"]
+    # Competitors: answers per topic, how often each is named per topic, and its graded tier mix per topic.
+    answers = dict(con.execute(f"SELECT r.topic, count(*) FROM runs r WHERE {w} GROUP BY 1", a).fetchall())
+    named = con.execute(f"""SELECT topic, b AS brand, count(*) AS n FROM (SELECT r.topic, unnest(list_distinct(r.mentions)) b
+                            FROM runs r WHERE {w}) GROUP BY 1, 2""", a).fetchdf()
+    mix = con.execute(f"""SELECT r.topic, j.brand, j.tier, count(*) AS n FROM judgments j JOIN runs r USING (run_id)
+                          WHERE {w} AND j.model <> 'rule' AND j.brand <> ? AND j.tier <> 'not_mentioned'
+                          GROUP BY 1, 2, 3""", [*a, own]).fetchdf()
+    topics = sorted(answers)
+    tw = {tp: (demand or {}).get(tp, 0) if demand else answers[tp] for tp in topics}
+    tw = {tp: x for tp, x in tw.items() if x and x > 0}
+
+    def _strength(shares: dict) -> float:
+        return sum(REC_WEIGHTS.get(x, 0) * v for x, v in shares.items())
+
+    def _weighted(per_topic: dict) -> float | None:
+        tot = sum(tw[tp] for tp in per_topic if tp in tw)
+        return sum(tw[tp] * v for tp, v in per_topic.items() if tp in tw) / tot if tot else None
+
+    n_all = sum(answers.values())
+    tot = mine["n"].sum()
+    per_topic = {}
+    for tp, g in mine.groupby("topic"):
+        k = g["n"].sum()
+        per_topic[tp] = _strength({x: g.loc[g.tier == x, "n"].sum() / k for x in REC_TIERS})
+    rows = [dict(brand=own, own=True, judged=int(tot), weighted=_weighted(per_topic),
+                 **{x: float(mine.loc[mine.tier == x, "n"].sum()) / tot for x in REC_TIERS})]
+    for b in comp:
+        m = mix[mix.brand == b]
+        k = int(m["n"].sum())
+        if k < min_judged or not n_all:
+            continue
+        overall = {x: float(m.loc[m.tier == x, "n"].sum()) / k for x in REC_TIERS[:-1]}
+        nb = named[named.brand == b].set_index("topic")["n"]
+        vis = float(nb.sum()) / n_all
+        per_topic = {}
+        for tp in topics:
+            mt = m[m.topic == tp]
+            kt = int(mt["n"].sum())
+            mx = ({x: float(mt.loc[mt.tier == x, "n"].sum()) / kt for x in REC_TIERS[:-1]}
+                  if kt >= min_topic_judged else overall)
+            per_topic[tp] = float(nb.get(tp, 0)) / answers[tp] * _strength(mx)
+        rows.append(dict(brand=b, own=False, judged=k, not_mentioned=1 - vis, weighted=_weighted(per_topic),
+                         **{x: vis * overall[x] for x in REC_TIERS[:-1]}))
+    out = pd.DataFrame(rows)
+    out["rec_share"] = out["championed"] + out["shortlisted"]
+    return out.sort_values("rec_share", ascending=False).reset_index(drop=True)
+
+
 def competitor_tiers(con, f: dict) -> pd.DataFrame:
     w, a = _filters(f)
     return con.execute(f"""
