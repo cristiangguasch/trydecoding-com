@@ -157,7 +157,16 @@ _VIDEO = ("youtube.com", "youtu.be", "vimeo.com")
 _COMMUNITY = ("reddit.com", "stackoverflow.com", "stackexchange.com", "news.ycombinator.com", "dev.to",
               "medium.com", "hashnode.", "quora.com", "dzone.com", "substack.com", "linkedin.com", "github.com")
 _NEWS = ("techcrunch.com", "theregister.com", "infoworld.com", "zdnet.com", "venturebeat.com", "forbes.com",
-         "thenewstack.io", "siliconangle.com", "businesswire.com", "prnewswire.com")
+         "thenewstack.io", "siliconangle.com", "businesswire.com", "prnewswire.com", "techtarget.com", "itpro.com",
+         "techradar.com", "infoq.com", "wsj.com", "reuters.com", "wired.com", "bloomberg.com", "cnbc.com",
+         "theverge.com", "arstechnica.com", "computerworld.com", "cio.com", "networkworld.com", "itprotoday.com",
+         "geekwire.com", "fastcompany.com", "nytimes.com")
+# Encyclopedias, papers and standards bodies: neutral reference material, not vendor content.
+_REFERENCE = ("wikipedia.org", "wikimedia.org", "arxiv.org", "acm.org", "ieee.org", "ncbi.nlm.nih.gov", "nature.com",
+              "sciencedirect.com", "springer.com", "researchgate.net", "semanticscholar.org", "owasp.org",
+              "pcisecuritystandards.org", "nist.gov", "iso.org", "rfc-editor.org", "ietf.org", "w3.org",
+              "britannica.com")
+_REFERENCE_TLD = (".gov", ".edu", ".ac.uk", ".europa.eu")
 _LIST_RX = re.compile(r"(\bvs\b|-vs-|versus|alternative|comparison|compare|best-|/best|top-\d|top-|ranking|leading)", re.I)
 
 
@@ -216,19 +225,35 @@ def brand_for(url: str, domain: str | None = None) -> tuple[str, bool, bool] | N
     return None
 
 
+_DOCS_HOSTS = ("docs", "doc", "documentation", "developer", "developers")
+_DOCS_FULL_HOSTS = ("learn.microsoft.com",)  # elsewhere a "learn." host is usually training or courses, not docs
+_DOCS_PATH_RX = re.compile(r"(^|/)(docs?|documentation|manual)(/|$)")
+
+
+def is_docs_page(url: str, domain: str) -> bool:
+    """A documentation page: a docs-style host (docs.semrush.com, learn.microsoft.com, developers.google.com) or a
+    docs directory in the path (trydecoding.com/docs/, ahrefs.com/docs/, python.org/doc/)."""
+    d = domain.lower()
+    d = d[4:] if d.startswith("www.") else d
+    if d.split(".")[0] in _DOCS_HOSTS or d in _DOCS_FULL_HOSTS:
+        return True
+    return bool(_DOCS_PATH_RX.search(urlsplit(url).path.lower())) if url else False
+
+
 def classify(url: str, domain: str | None = None) -> tuple[bool, str, str | None]:
     """Returns (is_own, kind, brand). Brand domains (brands.yaml) win over URL-shape guesses, so
     docs.aws.amazon.com is a competitor page, not generic docs."""
     s = config.load()
     domain = domain or domain_of(url)
     d = domain.lower()
+    own_kind = "own (docs)" if is_docs_page(url, d) else "own"
     if any(d == o or d.endswith("." + o) for o in s.own_domains):
-        return True, "own", s.own_brand
+        return True, own_kind, s.own_brand
     owner = brand_for(url, d)
     if owner and owner[1]:
-        return True, "own", owner[0]
+        return True, own_kind, owner[0]
     if owner and owner[2]:
-        return False, "competitor", owner[0]
+        return False, ("competitor (docs)" if is_docs_page(url, d) else "competitor"), owner[0]
     brand = owner[0] if owner else None
     path = urlsplit(url).path.lower() if url else ""
     if any(x in d for x in _VIDEO):
@@ -239,13 +264,17 @@ def classify(url: str, domain: str | None = None) -> tuple[bool, str, str | None
         return False, "community", brand
     if any(x in d for x in _NEWS):
         return False, "news", brand
+    if any(d == x or d.endswith("." + x) for x in _REFERENCE) or d.endswith(_REFERENCE_TLD):
+        return False, "reference/research", brand
     flat = re.sub(r"[^a-z0-9]", "", d)
     if not owner and any(t in flat for t in _competitor_tokens()):  # fallback for vendors without domains listed
-        return False, "competitor", None
+        return False, ("competitor (docs)" if is_docs_page(url, d) else "competitor"), None
     if _LIST_RX.search(path):
         return False, "listicle/comparison", brand
-    if d.startswith("docs.") or "/docs" in path or "/documentation" in path:
-        return False, "docs", brand
+    if is_docs_page(url, d) or "/documentation" in path:
+        return False, "docs (other vendors)", brand
+    if brand:  # a tracked non-competitor vendor (DataForSEO, Yoast...): its own marketing or blog pages
+        return False, "other vendor", brand
     return False, "other", brand
 
 

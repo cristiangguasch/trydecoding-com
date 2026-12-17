@@ -28,7 +28,7 @@ def test_parse_matches_profound_shape():
     assert run["mentions"][:5] == ["Decoding", "Peec AI", "Profound", "Ahrefs", "Semrush"]
     assert "Zeta Rank" in run["mentions"]  # unknown brand entity still counts toward share of voice
     assert run["fanout"] == TASK["result"][0]["fan_out_queries"]
-    assert [c["kind"] for c in cits] == ["own", "review", "listicle/comparison"]
+    assert [c["kind"] for c in cits] == ["own (docs)", "review", "listicle/comparison"]
     assert cits[0]["url"].endswith("getting-started") and cits[0]["is_own"]
 
 
@@ -52,8 +52,18 @@ def test_competitor_domains():
         "https://app.semrush.com/ai-toolkit": ("competitor", "Semrush"),
         "https://ahrefs.com/brand-radar": ("competitor", "Ahrefs"),
         "https://www.hubspot.com/ai-search-grader": ("competitor", "HubSpot"),
-        "https://trydecoding.com/docs/": ("own", "Decoding"),
-        "https://en.wikipedia.org/wiki/Generative_engine_optimization": ("other", None),
+        "https://docs.peec.ai/getting-started": ("competitor (docs)", "Peec AI"),
+        "https://www.semrush.com/kb/ai-toolkit": ("competitor", "Semrush"),
+        "https://ahrefs.com/docs/brand-radar": ("competitor (docs)", "Ahrefs"),
+        "https://trydecoding.com/docs/": ("own (docs)", "Decoding"),
+        "https://docs.trydecoding.com/x": ("own (docs)", "Decoding"),
+        "https://trydecoding.com/blog/x/": ("own", "Decoding"),
+        "https://docs.dataforseo.com/v3/": ("docs (other vendors)", "DataForSEO"),
+        "https://yoast.com/ai-search/": ("other vendor", "Yoast"),
+        "https://www.techtarget.com/x": ("news", None),
+        "https://en.wikipedia.org/wiki/Generative_engine_optimization": ("reference/research", None),
+        "https://arxiv.org/abs/2311.09735": ("reference/research", None),
+        "https://example.com/some-post": ("other", None),
         "https://www.g2.com/categories/ai-visibility": ("review", None),
     }
     for url, (kind, brand) in cases.items():
@@ -168,7 +178,7 @@ def test_own_names_exact_case_and_not_links():
 def test_own_github_org_and_subdomains_are_own_citations():
     from trydecoding import extract
     assert extract.classify("https://github.com/cristiangguasch/trydecoding-com")[:2] == (True, "own")
-    assert extract.classify("https://docs.trydecoding.com/v1/")[:2] == (True, "own")
+    assert extract.classify("https://docs.trydecoding.com/v1/")[:2] == (True, "own (docs)")
     assert extract.classify("https://app.trydecoding.com/")[:2] == (True, "own")
     assert extract.classify("https://github.com/cristiangguasch/other-repo")[0] is False
 
@@ -368,3 +378,32 @@ def test_why_label_with_fake_judge(monkeypatch, tmp_path):
     assert reasons.add(df)["why"][0] == "direct_rival"  # Profound is checked first
     j = reasons.add(df, lab)
     assert j["why_source"][0] == "judge" and j["fits_you"][0] and j["why_brands"][0] == ["Profound"]
+
+
+def test_search_trends_parse_skips_missing_weeks():
+    from trydecoding import search_trends
+    res = {"items": [{"type": "google_trends_graph", "keywords": ["a", "b"], "data": [
+        {"date_from": "2026-01-04", "missing_data": False, "values": [10, None]},
+        {"date_from": "2026-01-11", "missing_data": True, "values": [99, 99]},
+        {"date_from": "2026-01-18", "missing_data": False, "values": [0, 5]}]}]}
+    series, related = search_trends.parse(res, ["a", "b"])
+    assert series == [dict(keyword="a", date="2026-01-04", value=10), dict(keyword="a", date="2026-01-18", value=0),
+                      dict(keyword="b", date="2026-01-18", value=5)] and related == []
+
+
+def test_search_trends_link_scales_through_shared_terms():
+    import sys
+    import pandas as pd
+    sys.path.insert(0, "dashboard")
+    import ai_tabs
+    idx = pd.date_range("2026-01-04", periods=10, freq="W")
+    a = pd.DataFrame({"x": [40] * 10, "y": [20] * 10}, index=idx)      # x is 2x y
+    b = pd.DataFrame({"y": [50] * 10, "z": [100] * 10}, index=idx)     # y is 0.5x z, and y here reads 50
+    c = pd.DataFrame({"q": [10] * 10, "w": [30] * 10}, index=idx)      # shares nothing
+    f, info = ai_tabs.link_scales({"A": a, "B": b, "C": c})
+    assert f["A"] == 1 and abs(f["B"] - 0.4) < 1e-9 and "C" not in f and info["B"][0] == "y"
+
+
+def test_search_trends_request_count():
+    from trydecoding import search_trends
+    assert [search_trends.n_requests(n) for n in (3, 5, 6, 8, 9, 14, 49)] == [1, 1, 2, 2, 3, 4, 16]
