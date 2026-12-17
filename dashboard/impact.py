@@ -125,6 +125,96 @@ def goal_of_path(path: str) -> str | None:
     return None
 
 
+# ---------------------------------------------------------------- Recommendation share card
+
+REC_COLORS = {"championed": "#1757ac", "shortlisted": "#519ced", "neutral": "#b6d5f8", "mixed": "#f18a59",
+              "discouraged": "#dc3c3d", "not_mentioned": "#e6e6e6"}
+REC_LABEL = {"championed": "Championed", "shortlisted": "Shortlisted", "neutral": "Neutral", "mixed": "Mixed",
+             "discouraged": "Discouraged", "not_mentioned": "No mention"}
+AVATAR = ["#1757ac", "#00897b", "#6a4ce2", "#c2185b", "#ef6c00", "#2e7d32", "#5d4037", "#455a64"]
+
+
+def _ordinal(n: int) -> str:
+    return f"{n}{'th' if 10 <= n % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
+
+
+def _tier_bar(row, cls: str = "rbar") -> str:
+    from html import escape
+    segs = "".join(f"<span style='width:{row[x] * 100:.2f}%;background:{REC_COLORS[x]}' "
+                   f"title='{escape(REC_LABEL[x])}: {row[x] * 100:.1f}%'></span>"
+                   for x in metrics.REC_TIERS if row[x] > 0)
+    return f"<div class='{cls}'>{segs}</div>"
+
+
+def recommendation_card(st, rs: pd.DataFrame, prev: pd.DataFrame | None) -> None:
+    """The Recommendation share card: your share, weighted score, tier breakdown, ranks, and the tracked brands."""
+    from html import escape
+    if rs.empty:
+        st.info("No judged answers in this range yet: recommendation share needs `uv run trydecoding analyze`.")
+        return
+    me = rs[rs["own"]].iloc[0]
+    rank = int(rs.index[rs["own"]][0]) + 1
+    has_w = rs["weighted"].notna().any()
+    wrank = int(rs["weighted"].rank(ascending=False, method="min")[rs["own"]].iloc[0]) if has_w else None
+    d_html, r_html, wd_html = "", "", ""
+    if prev is not None and not prev.empty and prev["own"].any():
+        pm = prev[prev["own"]].iloc[0]
+        d = (me["rec_share"] - pm["rec_share"]) * 100
+        cls = "up" if d > 0.05 else "down" if d < -0.05 else "flat"
+        d_html = f"<span class='rdelta {cls}'>{'▲' if d > 0.05 else '▼' if d < -0.05 else ''} {abs(d):.1f} pts</span>"
+        if has_w and pd.notna(me["weighted"]) and pd.notna(pm.get("weighted")):
+            wd = (me["weighted"] - pm["weighted"]) * 100
+            wcls = "up" if wd > 0.05 else "down" if wd < -0.05 else "flat"
+            wd_html = (f" <span class='rdelta {wcls}'>{'▲' if wd > 0.05 else '▼' if wd < -0.05 else ''} "
+                       f"{abs(wd):.1f} pts</span>")
+        pr = int(prev.index[prev["own"]][0]) + 1
+        if pr != rank:
+            r_html = (f" <span class='rdelta {'up' if rank < pr else 'down'}'>"
+                      f"{'▲' if rank < pr else '▼'} from {_ordinal(pr)}</span>")
+    legend = "".join(f"<span><i style='background:{REC_COLORS[x]}'></i>{REC_LABEL[x]}</span>" for x in metrics.REC_TIERS)
+    dom = {b.name: (b.domains[0].split("/")[0] if b.domains else "") for b in config.load().brands}
+    rows = []
+    for i, r in rs.iterrows():
+        ini = "".join(w[0] for w in re.findall(r"[A-Za-z0-9]+", r["brand"])[:2]).upper()
+        you = " <span class='ryou'>You</span>" if r["own"] else ""
+        est = "" if r["own"] else " title='Estimated: how often it is named × its tier mix where the judge graded it'"
+        rows.append(f"<tr class='{'me' if r['own'] else ''}'><td class='rk'>{i + 1}</td>"
+                    f"<td><div class='rbrand'><span class='rav' style='background:{AVATAR[i % len(AVATAR)]}'>{escape(ini)}</span>"
+                    f"<div><b>{escape(r['brand'])}</b>{you}<small>{escape(dom.get(r['brand'], ''))}</small></div></div></td>"
+                    f"<td class='rb'>{_tier_bar(r, 'rbar sm')}</td>"
+                    f"<td class='rw'>{'–' if pd.isna(r['weighted']) else f'{r.weighted * 100:.1f}'}</td>"
+                    f"<td class='rv'{est}>{r['rec_share'] * 100:.1f}%{'' if r['own'] else '<sup>est.</sup>'}</td></tr>")
+    tip = ("Recommendation share: the share of answers where ChatGPT recommends you, as the pick (championed) or one "
+           "of a few options (shortlisted). Answers that don't name you count against it. It's a rate per brand, so "
+           "the brands don't add up to 100%. Only days the judge has scored are counted.")
+    wtip = ("Weighted score, 0 to 100: championed counts 1, shortlisted 0.5, everything else 0, so being the pick counts "
+            "double being one of a few options. Averaged per topic, then over topics weighted by their monthly AI "
+            "searches (AI TAM); topics without demand are left out. 100 = championed in every answer. Competitors' "
+            "scores are estimated, as in the table.")
+    st.markdown(f"""<div class='rwrap'><div class='rcard'>
+<div class='rhead'><b>Recommendation share</b><span class='rq' tabindex='0'>?<span class='tip'>{escape(tip)}</span></span></div>
+<div class='rsub'>Share of ChatGPT's answers that recommend you (championed or shortlisted), across the tracked prompts</div>
+<div class='rgrid'>
+  <div class='rbig'><div><span class='rnum'>{me['rec_share'] * 100:.1f}</span><span class='rpct'>%</span></div>
+    <div class='rchips'>{d_html}<span class='rchip'>{me['championed'] * 100:.1f}% championed</span></div>
+    {f"<div class='rwscore'><span class='rlab'>Weighted score</span><span class='rq' tabindex='0'>?<span class='tip'>{escape(wtip)}</span></span>"
+     f"<div><b>{me['weighted'] * 100:.1f}</b>{wd_html}</div></div>" if has_w and pd.notna(me['weighted']) else ""}</div>
+  <div class='rright'><div class='rlab'>Competitor ranking</div>
+    <div class='rrank'>{_ordinal(rank)}{r_html}</div><div class='rsmall'>by recommendation share, of {len(rs)} tracked brands</div>
+    {f"<div class='rrank2'>{_ordinal(wrank)}</div><div class='rsmall'>by weighted score</div>" if wrank else ""}
+    <div class='rlink'>More on the 🥊 Competitors page</div></div>
+  <div class='rmid'><div class='rlab'>Mention tier breakdown</div>{_tier_bar(me)}<div class='rleg'>{legend}</div>
+    <div class='rlink'>More on the 🪜 Tier ladder page</div></div>
+</div></div>
+<div class='rcard rlist'>
+<div class='rhead'><b>Tracked brands by recommendation share</b></div>
+<div class='rsub'>All {len(rs)} brands, best first; scroll for more. Yours is exact; competitors are only graded in answers that name
+you, so theirs are estimated: how often each is named × its tier mix where the judge graded it
+(brands graded fewer than 30 times are left out). Weighted = the weighted score, 0 to 100.</div>
+<div class='rscroll'><table class='rtable'><thead><tr><th></th><th>Brand</th><th>Mention tier breakdown</th><th>Weighted</th><th>Rec. share</th></tr></thead>
+<tbody>{''.join(rows)}</tbody></table></div></div></div>""", unsafe_allow_html=True)
+
+
 # ---------------------------------------------------------------- Overview
 
 def overview(st, con, F: dict, PREV: dict | None, grain: str, kpi_row, layered) -> None:
@@ -137,16 +227,12 @@ def overview(st, con, F: dict, PREV: dict | None, grain: str, kpi_row, layered) 
     st.markdown("#### 1 · The three pillars of AI visibility")
     k = metrics.kpis(con, F)
     kp = metrics.kpis(con, PREV) if PREV else {x: None for x in k}
-    t = metrics.tiers(con, F)
-    scored = t[~t["tier"].isin(["unscored"])]["n"].sum()
-    champ = t.loc[t["tier"] == "championed", "n"].sum() / scored if scored else None
+    st.markdown("**① Mentioned · are you recommended?**")
+    tt, _ = tam.table(con, F)
+    demand = dict(zip(tt["topic"], tt["demand"])) if not tt.empty else None
+    recommendation_card(st, metrics.recommendation_share(con, F, demand),
+                        metrics.recommendation_share(con, PREV, demand) if PREV else None)
     kpi_row([
-        dict(label="① Mentioned", value=_pct(k["positive_share"]), sub=f"{_pct(champ)} championed",
-             delta=_d(k["positive_share"], kp["positive_share"]),
-             help="Positive share: are you recommended? The share of judged answers where ChatGPT picks you as the answer "
-                  "(championed) or lists you among a few options (shortlisted). Answers that don't name you count "
-                  "against it. In brackets: championed only. The change below is against the comparison period, "
-                  "in percentage points."),
         dict(label="Negative share", value=_pct(k["negative_share"]), delta=_d(k["negative_share"], kp["negative_share"]),
              inverse=True,
              help="The share of judged answers that name you with pros and cons in the same breath (mixed) or steer "
@@ -275,7 +361,6 @@ def overview(st, con, F: dict, PREV: dict | None, grain: str, kpi_row, layered) 
 
     # 3. AI TAM
     st.markdown("#### 3 · AI TAM · where the demand is and how much of it you win")
-    tt, _ = tam.table(con, F)
     if tt.empty:
         st.info("No AI TAM yet: `uv run trydecoding tam`.")
     else:

@@ -87,6 +87,64 @@ st.markdown("""<style>
            box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);}
 .kpi:nth-last-child(-n+3):not(:nth-child(-n+2)) .tip {left: auto; right: 0;}
 .kpi:hover .tip, .kpi:focus .tip, .kpi:focus-within .tip {display: block;}
+/* Recommendation share card (Overview ①) */
+.rcard {border: 1px solid rgba(49, 51, 63, 0.12); border-radius: 0.75rem; padding: 0.9rem 1.1rem; margin: 0.25rem 0 0.75rem;
+        background: #fff;}
+.rhead {display: flex; align-items: center; gap: 0.4rem; font-size: 1.02rem;}
+.rq {position: relative; display: inline-flex; align-items: center; justify-content: center; width: 1rem; height: 1rem;
+     border-radius: 50%; background: #c9ccd1; color: #fff; font-size: 0.68rem; font-weight: 700; cursor: help;}
+.rq .tip {display: none; position: absolute; z-index: 1000; top: calc(100% + 6px); left: -0.5rem; width: 300px;
+          padding: 0.5rem 0.65rem; border-radius: 0.4rem; background: #262730; color: #fff; font-size: 0.75rem;
+          font-weight: 400; line-height: 1.4; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);}
+.rq:hover .tip, .rq:focus .tip {display: block;}
+.rsub {font-size: 0.8rem; color: #6b6f76; margin: 0.15rem 0 0.8rem;}
+/* two columns: the summary card on the left, the brand table on the right */
+.rwrap {display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 0.75rem; margin: 0.25rem 0 0.75rem;}
+.rwrap .rcard {margin: 0; display: flex; flex-direction: column;}
+.rgrid {display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr auto; flex: 1;}
+/* the brand list takes the summary card's height (height 0, stretched by the grid row) and scrolls inside it */
+.rwrap .rcard.rlist {height: 0; min-height: 100%;}
+.rscroll {flex: 1; min-height: 0; overflow-y: auto; margin: 0 -0.4rem; padding: 0 0.4rem;}
+.rscroll .rtable th {position: sticky; top: 0; z-index: 1; background: #fff;}
+.rgrid > .rbig, .rgrid > .rright {align-self: center;}
+.rgrid > .rright {padding-left: 1.1rem; border-left: 1px solid rgba(49, 51, 63, 0.1);}
+.rgrid > .rmid {grid-column: 1 / -1; margin-top: 1.1rem; padding-top: 1rem; border-top: 1px solid rgba(49, 51, 63, 0.1);}
+.rnum {font-size: 3rem; font-weight: 600; line-height: 1; letter-spacing: -0.02em;}
+.rpct {font-size: 1.3rem; color: #6b6f76; margin-left: 0.2rem;}
+.rchips {display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.6rem;}
+.rchip {font-size: 0.72rem; color: #1757ac; background: #e8f1fc; border-radius: 1rem; padding: 0.1rem 0.55rem;}
+.rdelta {font-size: 0.72rem; border-radius: 1rem; padding: 0.1rem 0.55rem; white-space: nowrap;}
+.rdelta.up {color: #008a17; background: #e6f4e8;} .rdelta.down {color: #dc3c3d; background: #fdecec;}
+.rdelta.flat {color: #6b6f76; background: #f0f1f3;}
+.rrank .rdelta {font-size: 0.7rem; font-weight: 400; vertical-align: middle;}
+.rlab {font-size: 0.82rem; font-weight: 600; margin-bottom: 0.55rem;}
+.rbar {display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: #e6e6e6;}
+.rbar.sm {height: 7px;}
+.rbar span {display: block; height: 100%;} .rbar span + span {margin-left: 1px;}
+.rleg {display: flex; flex-wrap: wrap; gap: 0.25rem 0.8rem; margin-top: 0.6rem; font-size: 0.74rem; color: #444;}
+.rleg i {display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 0.3rem;}
+.rlink {font-size: 0.76rem; color: #6b6f76; margin-top: 0.75rem;}
+.rrank {font-size: 1.6rem; font-weight: 600; line-height: 1.1;}
+.rrank2 {font-size: 1.15rem; font-weight: 600; line-height: 1.1; margin-top: 0.55rem;}
+.rwscore {margin-top: 0.9rem;} .rwscore .rlab {display: inline; margin-right: 0.35rem;}
+.rwscore b {font-size: 1.35rem; font-weight: 600; margin-right: 0.35rem;}
+.rtable td.rw {text-align: right; color: #31333f; white-space: nowrap;} .rtable th:nth-child(4) {text-align: right;}
+.rsmall {font-size: 0.8rem; color: #6b6f76;}
+.rtable {width: 100%; border-collapse: collapse; font-size: 0.82rem; border: 0 !important;}
+.rtable th, .rtable td {border-left: 0 !important; border-right: 0 !important; border-top: 0 !important;}
+.rtable th {text-align: left; font-weight: 600; font-size: 0.76rem; color: #31333f; padding: 0.35rem 0.4rem;
+            border-bottom: 1px solid rgba(49, 51, 63, 0.12);}
+.rtable th:last-child, .rtable td.rv {text-align: right;}
+.rtable td {padding: 0.4rem; border-bottom: 1px solid rgba(49, 51, 63, 0.06); vertical-align: middle;}
+.rtable tr.me td {background: #f5f9fe;}
+.rtable td.rk {color: #9a9da3; width: 1.6rem;} .rtable td.rb {width: 38%;}
+.rtable td.rv {font-weight: 600; white-space: nowrap;} .rtable td.rv sup {font-weight: 400; color: #9a9da3; margin-left: 0.15rem;}
+.rbrand {display: flex; align-items: center; gap: 0.55rem;} .rbrand small {display: block; color: #8a8d93; font-size: 0.72rem;}
+.rav {display: inline-flex; align-items: center; justify-content: center; width: 1.7rem; height: 1.7rem; border-radius: 0.35rem;
+      color: #fff; font-size: 0.66rem; font-weight: 700; flex: none;}
+.ryou {font-size: 0.66rem; color: #1b7a33; background: #e3f4e6; border-radius: 1rem; padding: 0.05rem 0.4rem; margin-left: 0.3rem;}
+@media (max-width: 1100px) {.rwrap {grid-template-columns: 1fr;} .rwrap .rcard.rlist {height: auto;}
+                            .rscroll {max-height: 360px;}}
 .kpi .v {font-size: 1.3rem; font-weight: 600; line-height: 1.35;}
 .kpi .v small {font-size: 0.78rem; color: #9a9da3; font-weight: 400;}
 .kpi .d {font-size: 0.72rem;} .kpi .up {color: #008a17;} .kpi .down {color: #dc3c3d;} .kpi .flat {color: #9a9da3;}
