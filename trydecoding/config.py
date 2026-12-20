@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import csv
+import re
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -10,6 +11,13 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 CONFIG_DIR = ROOT / "config"
+_LOCALE = re.compile(r"[a-z]{2}-[a-z]{2}")  # en-us, de-de: language segments in a docs path
+
+
+def is_docs(domain: str) -> bool:
+    """A documentation site rather than a product page: docs.*, learn.*, developer.* hosts or a /docs path."""
+    host, _, path = domain.lower().partition("/")
+    return host.startswith(("docs.", "learn.", "developer.", "developers.")) or path.startswith("docs")
 
 
 @dataclass
@@ -21,6 +29,33 @@ class Brand:
     domains: list[str] = field(default_factory=list)
     groups: dict[str, list[str]] = field(default_factory=dict)  # own brand: name group -> aliases
     case_sensitive: bool = False  # own brand only: match your names in their exact case (for common words)
+
+    @property
+    def page(self) -> tuple[str, bool] | None:
+        """(where the brand lives, is it a docs site) for labels and favicons: its first `domains` entry that isn't a
+        docs site, else its first entry. Keeps the path, so products on a shared host stay apart
+        (bing.com/webmasters vs bing.com), and drops locale segments (en-us/)."""
+        if not self.domains:
+            return None
+        pick = next((d for d in self.domains if not is_docs(d)), self.domains[0])
+        parts = [x for x in pick.strip("/").split("/") if not _LOCALE.fullmatch(x.lower())]
+        return "/".join(parts), is_docs(pick)
+
+    @property
+    def docs(self) -> list[str]:
+        """Its documentation sites from `domains` (docs.*, learn.*, /docs), locale segments dropped, without repeats."""
+        out = []
+        for d in self.domains:
+            if is_docs(d):
+                clean = "/".join(x for x in d.strip("/").split("/") if not _LOCALE.fullmatch(x.lower()))
+                if clean not in out:
+                    out.append(clean)
+        return out
+
+    @property
+    def page_host(self) -> str | None:
+        """Host of `page`: the domain its favicon is saved under."""
+        return self.page[0].split("/")[0].lower() if self.page else None
 
 
 @dataclass

@@ -1,4 +1,4 @@
-"""🔢 Answer breakdown tab: how many brands, domains and pages each AI platform / model puts in an answer.
+"""Answer breakdown tab: how many brands, domains and pages each AI platform / model puts in an answer.
 
 Every number is given both ways: absolute (counts) and relative (per answer, % of answers, % of citations).
 "Platform" is platform · model · data source, so the same ChatGPT seen through Profound and through DataForSEO's
@@ -10,10 +10,11 @@ import altair as alt
 import pandas as pd
 
 from trydecoding import metrics
+import theme  # noqa: E402
 
 LABEL = """CASE WHEN r.source = 'profound' THEN r.platform || ' · Profound'
               ELSE r.platform || ' · ' || coalesce(r.model, 'unknown model') || ' (DataForSEO)' END"""
-PALETTE = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
+PALETTE = theme.CATEGORICAL
 
 
 def _per_answer(con, f) -> pd.DataFrame:
@@ -111,7 +112,7 @@ def render(st, con, F: dict) -> None:
         order = [str(i) for i in range(15)] + ["15+"]
         with col:
             st.markdown(f"*{title}*")
-            st.altair_chart(alt.Chart(d).mark_bar(cornerRadiusEnd=2).encode(
+            st.altair_chart(alt.Chart(d).mark_bar(cornerRadiusEnd=0).encode(
                 x=alt.X("bucket:N", sort=order, title=f"{title.split()[0]} per answer", axis=alt.Axis(labelAngle=0)),
                 xOffset=alt.XOffset("platform:N", sort=platforms),
                 y=alt.Y("share:Q", axis=alt.Axis(format="%"), title=None),

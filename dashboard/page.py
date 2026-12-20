@@ -4,6 +4,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -20,21 +21,16 @@ import insights  # noqa: E402
 import docs  # noqa: E402
 import anatomy  # noqa: E402
 import impact  # noqa: E402
+import theme  # noqa: E402
 
 
 S = config.load()
 OWN = S.own_brand
-# Reference palette (dataviz skill): fixed slots, never cycled.
-BLUE, ORANGE, AQUA, YELLOW, MAGENTA, GREEN, VIOLET, RED = (
-    "#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647")
-GREY = "#9c9c9c"
-# Tier ladder: an ordered scale, good -> bad, with grey for absent/unscored.
-TIER_COLORS = {"championed": "#1757ac", "shortlisted": "#519ced", "neutral": "#b6d5f8",
-               "mixed": "#f18a59", "discouraged": "#dc3c3d", "not_mentioned": "#d9d9d9", "unscored": "#efefef"}
+TIER_COLORS = theme.TIER_COLORS
+OWN_COLOR, ORANGE, VIOLET = theme.OWN, theme.ORANGE, theme.VIOLET
+GREY = theme.GREY
 TIER_LABEL = {"championed": "Championed", "shortlisted": "Shortlisted", "neutral": "Neutral", "mixed": "Mixed",
               "discouraged": "Discouraged", "not_mentioned": "Not mentioned", "unscored": "Not scored yet"}
-ACTION_ICON = {"Fix accuracy": "🛠", "Fix framing": "⚠️", "Create": "✍️", "Create video": "🎬", "Outreach": "📣",
-               "Refresh": "🔄", "Give a reason": "💡", "Compete": "⚔️", "Protect": "🛡"}
 
 st.markdown("""<style>
 [data-testid="stMetricValue"] {font-size: 1.35rem;}
@@ -43,22 +39,31 @@ st.markdown("""<style>
    overflow visible so the "open sidebar" button still shows when the sidebar is collapsed */
 [data-testid="stHeader"] {background: transparent; height: 0; min-height: 0; overflow: visible;}
 [data-testid="stExpandSidebarButton"] {position: fixed; top: 0.6rem; left: 0.6rem; z-index: 100001;}
-.block-container {padding-top: 0.9rem;}
-/* the sidebar's header is an empty logo slot of 3.75rem above the title; keep just room for its collapse button */
-[data-testid="stSidebarHeader"] {height: 1.75rem; min-height: 1.75rem; padding-top: 0.25rem; padding-bottom: 0;
-                                 margin-bottom: 0;}
-[data-testid="stSidebarUserContent"] h1, [data-testid="stSidebarUserContent"] h2,
-[data-testid="stSidebarUserContent"] h3 {padding-top: 0;}
-.small {color:#666; font-size:0.85rem}
+.block-container {padding-top: 0.9rem; padding-left: clamp(1rem, 3vw, 2.5rem); padding-right: clamp(1rem, 3vw, 2.5rem);}
+/* sidebar: logo, then navigation. The radios are drawn as a menu: no circles, the open page is filled in */
+[data-testid="stSidebarHeader"] {height: auto; min-height: 0; padding-top: 1.1rem; padding-bottom: 0.6rem; margin-bottom: 0;}
+[data-testid="stSidebarLogo"] {height: 2rem;}
+[data-testid="stSidebarUserContent"] [data-testid="stVerticalBlock"] {gap: 0.15rem;}
+[data-testid="stSidebarUserContent"] [data-testid="stCaptionContainer"] {padding: 0.65rem 0.6rem 0; margin-bottom: 0;}
+[data-testid="stSidebarUserContent"] [role="radiogroup"] {gap: 1px; width: 100%;}
+[data-testid="stSidebarUserContent"] [role="radiogroup"] > div {width: 100%;}
+[data-testid="stSidebarUserContent"] [data-testid="stRadio"], [data-testid="stSidebarUserContent"] [data-testid="stElementContainer"] {width: 100% !important;}
+[data-testid="stSidebarUserContent"] [role="radiogroup"] label {width: 100%; margin: 0; padding: 0.28rem 0.6rem; border-radius: 0; cursor: pointer;}
+[data-testid="stSidebarUserContent"] [role="radiogroup"] label > div > div:not([data-testid="stMarkdownContainer"]) {display: none;}
+[data-testid="stSidebarUserContent"] [role="radiogroup"] label:hover {background: #dfe8dc;}
+[data-testid="stSidebarUserContent"] [role="radiogroup"] label:has(input:checked) {background: #000;}
+[data-testid="stSidebarUserContent"] [role="radiogroup"] label:has(input:checked) p {color: #fff; font-weight: 600;}
+[data-testid="stSidebarUserContent"] [role="radiogroup"] label:has(input:focus-visible) {outline: 3px solid #19e76e; outline-offset: -3px;}
+.small {color:#575d56; font-size:0.85rem}
 /* sticky filter bar: Streamlit wraps the container in a same-height layout wrapper, so stick the wrapper */
 [data-testid="stLayoutWrapper"]:has(> .st-key-hdr) {position: sticky; top: 0; z-index: 100000; isolation: isolate;
-             background: #fff; padding: 0.15rem 0 0.3rem; border-bottom: 1px solid rgba(49, 51, 63, 0.12);}
+             background: #fff; padding: 0.15rem 0 0.3rem; border-bottom: 1px solid rgba(0, 0, 0, 0.12);}
 .st-key-hdr {gap: 0.3rem;}
 .st-key-hdr [data-testid="stHorizontalBlock"] {gap: 0.6rem;}
 /* one-line labels: a wrapped "Group by" made the whole bar taller */
 .st-key-hdr label p {font-size: 0.78rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;}
 .st-key-hdr [data-testid="stWidgetLabel"] {min-height: 1.1rem; margin-bottom: 0.1rem;}
-.hdrline {color: #666; font-size: 0.8rem; line-height: 1.25rem; min-height: 1.25rem;
+.hdrline {color: #575d56; font-size: 0.8rem; line-height: 1.25rem; min-height: 1.25rem;
           white-space: nowrap; overflow: hidden; text-overflow: ellipsis;}
 .st-key-hdr [data-testid="stMarkdownContainer"] p {margin-bottom: 0;}
 /* Streamlit pulls markdown up by -1rem, which let the summary line hang over the bar's bottom border */
@@ -76,78 +81,115 @@ st.markdown("""<style>
 .st-key-hdr [data-baseweb="tag"] span {max-width: none !important;}
 /* compact KPI cards */
 .kpis {display: flex; gap: 0.5rem; flex-wrap: wrap; margin: 0.25rem 0 0.75rem; position: relative;}
-.kpi {flex: 1 1 0; min-width: 118px; border: 1px solid rgba(49, 51, 63, 0.12); border-radius: 0.5rem;
+.kpi {flex: 1 1 0; min-width: 118px; border: 1px solid rgba(0, 0, 0, 0.12); border-radius: 0;
       padding: 0.3rem 0.6rem 0.25rem;}
-.kpi .l {font-size: 0.75rem; color: #6b6f76; white-space: nowrap;}
+.kpi .l {font-size: 0.75rem; color: #575d56; white-space: nowrap;}
 /* the tooltip hangs under the row, from the row's left or right edge, so it can never leave the page */
 .kpi.has-tip {cursor: help;}
 .kpi .tip {display: none; position: absolute; z-index: 1000; top: calc(100% - 2px); left: 0; width: max-content;
-           max-width: min(360px, 100%); padding: 0.5rem 0.65rem; border-radius: 0.4rem; background: #262730;
+           max-width: min(360px, 100%); padding: 0.5rem 0.65rem; border-radius: 0; background: #000;
            color: #fff; font-size: 0.75rem; font-weight: 400; line-height: 1.4; white-space: normal;
            box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);}
 .kpi:nth-last-child(-n+3):not(:nth-child(-n+2)) .tip {left: auto; right: 0;}
 .kpi:hover .tip, .kpi:focus .tip, .kpi:focus-within .tip {display: block;}
 /* Recommendation share card (Overview ①) */
-.rcard {border: 1px solid rgba(49, 51, 63, 0.12); border-radius: 0.75rem; padding: 0.9rem 1.1rem; margin: 0.25rem 0 0.75rem;
+.rcard {border: 1px solid rgba(0, 0, 0, 0.12); border-radius: 0; padding: 0.9rem 1.1rem; margin: 0.25rem 0 0.75rem;
         background: #fff;}
 .rhead {display: flex; align-items: center; gap: 0.4rem; font-size: 1.02rem;}
 .rq {position: relative; display: inline-flex; align-items: center; justify-content: center; width: 1rem; height: 1rem;
-     border-radius: 50%; background: #c9ccd1; color: #fff; font-size: 0.68rem; font-weight: 700; cursor: help;}
+     border-radius: 50%; background: #a2ae9d; color: #fff; font-size: 0.68rem; font-weight: 700; cursor: help;}
 .rq .tip {display: none; position: absolute; z-index: 1000; top: calc(100% + 6px); left: -0.5rem; width: 300px;
-          padding: 0.5rem 0.65rem; border-radius: 0.4rem; background: #262730; color: #fff; font-size: 0.75rem;
+          padding: 0.5rem 0.65rem; border-radius: 0; background: #000; color: #fff; font-size: 0.75rem;
           font-weight: 400; line-height: 1.4; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);}
 .rq:hover .tip, .rq:focus .tip {display: block;}
-.rsub {font-size: 0.8rem; color: #6b6f76; margin: 0.15rem 0 0.8rem;}
+.rsub {font-size: 0.8rem; color: #575d56; margin: 0.15rem 0 0.8rem;}
+/* the brand table's description folds behind a + button (native <details>, no script) */
+.rmore {margin-bottom: 0.6rem;} .rmore summary {list-style: none; cursor: pointer; user-select: none;}
+.rmore summary::-webkit-details-marker {display: none;} .rmore .rsub {margin-bottom: 0.2rem;}
+.rplus {display: inline-flex; align-items: center; justify-content: center; width: 1.1rem; height: 1.1rem; border-radius: 50%;
+        border: 1px solid #a2ae9d; color: #575d56; font-size: 0.8rem; line-height: 1;}
+.rplus::after {content: "+";} .rmore[open] .rplus::after {content: "−";}
+.rmore summary:hover .rplus {border-color: #575d56; color: #000;}
 /* two columns: the summary card on the left, the brand table on the right */
 .rwrap {display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 0.75rem; margin: 0.25rem 0 0.75rem;}
 .rwrap .rcard {margin: 0; display: flex; flex-direction: column;}
 .rgrid {display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr auto; flex: 1;}
 /* the brand list takes the summary card's height (height 0, stretched by the grid row) and scrolls inside it */
 .rwrap .rcard.rlist {height: 0; min-height: 100%;}
-.rscroll {flex: 1; min-height: 0; overflow-y: auto; margin: 0 -0.4rem; padding: 0 0.4rem;}
+.rscroll {position: relative; flex: 1; min-height: 0; overflow-y: auto; margin: 0 -0.4rem; padding: 0 0.4rem;}
 .rscroll .rtable th {position: sticky; top: 0; z-index: 1; background: #fff;}
 .rgrid > .rbig, .rgrid > .rright {align-self: center;}
-.rgrid > .rright {padding-left: 1.1rem; border-left: 1px solid rgba(49, 51, 63, 0.1);}
-.rgrid > .rmid {grid-column: 1 / -1; margin-top: 1.1rem; padding-top: 1rem; border-top: 1px solid rgba(49, 51, 63, 0.1);}
-.rnum {font-size: 3rem; font-weight: 600; line-height: 1; letter-spacing: -0.02em;}
-.rpct {font-size: 1.3rem; color: #6b6f76; margin-left: 0.2rem;}
+.rgrid > .rright {padding-left: 1.1rem; border-left: 1px solid rgba(0, 0, 0, 0.1);}
+.rgrid > .rmid {grid-column: 1 / -1; margin-top: 1.1rem; padding-top: 1rem; border-top: 1px solid rgba(0, 0, 0, 0.1);}
+.rnum {font-size: 3.4rem; font-weight: 400; line-height: 1; letter-spacing: -0.02em;}
+.rpct {font-size: 1.3rem; color: #575d56; margin-left: 0.2rem;}
 .rchips {display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.6rem;}
-.rchip {font-size: 0.72rem; color: #1757ac; background: #e8f1fc; border-radius: 1rem; padding: 0.1rem 0.55rem;}
-.rdelta {font-size: 0.72rem; border-radius: 1rem; padding: 0.1rem 0.55rem; white-space: nowrap;}
-.rdelta.up {color: #008a17; background: #e6f4e8;} .rdelta.down {color: #dc3c3d; background: #fdecec;}
-.rdelta.flat {color: #6b6f76; background: #f0f1f3;}
+.rchip {font-size: 0.72rem; color: #000; background: #d7face; padding: 0.1rem 0.55rem;}
+.rdelta {font-size: 0.72rem; border-radius: 0; padding: 0.1rem 0.55rem; white-space: nowrap;}
+.rdelta.up {color: #007a2b; background: #d7face;} .rdelta.down {color: #ac0eb2; background: #f4e7f2;}
+.rdelta.flat {color: #575d56; background: #f1f5f0;}
 .rrank .rdelta {font-size: 0.7rem; font-weight: 400; vertical-align: middle;}
 .rlab {font-size: 0.82rem; font-weight: 600; margin-bottom: 0.55rem;}
-.rbar {display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: #e6e6e6;}
+.rbar {display: flex; height: 10px; border-radius: 0; overflow: hidden; background: #e3eae1;}
 .rbar.sm {height: 7px;}
 .rbar span {display: block; height: 100%;} .rbar span + span {margin-left: 1px;}
-.rleg {display: flex; flex-wrap: wrap; gap: 0.25rem 0.8rem; margin-top: 0.6rem; font-size: 0.74rem; color: #444;}
+/* tier bar tooltip: every tier's share. Under the bar on the card; over the row in the scrolling table, so the
+   scroll box can't cut it off */
+.rbw {position: relative; padding: 0.3rem 0; margin: -0.3rem 0; cursor: default; outline: none;}
+.rtip {display: none; position: absolute; z-index: 1000; top: calc(100% + 4px); left: 0; grid-template-columns: auto auto;
+       gap: 0.2rem 1rem; padding: 0.45rem 0.65rem; border-radius: 0; background: #000; color: #fff;
+       font-size: 0.72rem; line-height: 1.35; white-space: nowrap; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);}
+.rbw:hover .rtip, .rbw:focus .rtip {display: grid;}
+.rtip span {display: flex; align-items: center;} .rtip b {font-weight: 600; margin-left: auto; padding-left: 0.5rem;}
+.rtip i {display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 0.35rem; flex: none;}
+.rtable .rtip {top: 50%; bottom: auto; left: auto; right: 0; transform: translateY(-50%); grid-template-columns: repeat(3, auto);
+               gap: 0.05rem 0.9rem; padding: 0.3rem 0.6rem; font-size: 0.68rem;}
+.rleg {display: flex; flex-wrap: wrap; gap: 0.25rem 0.8rem; margin-top: 0.6rem; font-size: 0.74rem; color: #575d56;}
 .rleg i {display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 0.3rem;}
-.rlink {font-size: 0.76rem; color: #6b6f76; margin-top: 0.75rem;}
-.rrank {font-size: 1.6rem; font-weight: 600; line-height: 1.1;}
-.rrank2 {font-size: 1.15rem; font-weight: 600; line-height: 1.1; margin-top: 0.55rem;}
+.rlink {display: inline-block; font-size: 0.76rem; color: #007a2b !important; margin-top: 0.75rem;
+        text-decoration: none !important;} .rlink:hover {text-decoration: underline !important;}
+.rrank {font-size: 1.7rem; font-weight: 450; line-height: 1.1;}
+.rrank2 {font-size: 1.2rem; font-weight: 450; line-height: 1.1; margin-top: 0.55rem;}
 .rwscore {margin-top: 0.9rem;} .rwscore .rlab {display: inline; margin-right: 0.35rem;}
-.rwscore b {font-size: 1.35rem; font-weight: 600; margin-right: 0.35rem;}
-.rtable td.rw {text-align: right; color: #31333f; white-space: nowrap;} .rtable th:nth-child(4) {text-align: right;}
-.rsmall {font-size: 0.8rem; color: #6b6f76;}
+.rwscore b {font-size: 1.4rem; font-weight: 450; margin-right: 0.35rem;}
+.rtable td.rw {text-align: right; color: #000; white-space: nowrap;} .rtable th:nth-child(4) {text-align: right;}
+.rsmall {font-size: 0.8rem; color: #575d56;}
 .rtable {width: 100%; border-collapse: collapse; font-size: 0.82rem; border: 0 !important;}
 .rtable th, .rtable td {border-left: 0 !important; border-right: 0 !important; border-top: 0 !important;}
-.rtable th {text-align: left; font-weight: 600; font-size: 0.76rem; color: #31333f; padding: 0.35rem 0.4rem;
-            border-bottom: 1px solid rgba(49, 51, 63, 0.12);}
+.rtable th {text-align: left; font-weight: 600; font-size: 0.76rem; color: #000; padding: 0.35rem 0.4rem;
+            border-bottom: 1px solid rgba(0, 0, 0, 0.12);}
 .rtable th:last-child, .rtable td.rv {text-align: right;}
-.rtable td {padding: 0.4rem; border-bottom: 1px solid rgba(49, 51, 63, 0.06); vertical-align: middle;}
-.rtable tr.me td {background: #f5f9fe;}
-.rtable td.rk {color: #9a9da3; width: 1.6rem;} .rtable td.rb {width: 38%;}
-.rtable td.rv {font-weight: 600; white-space: nowrap;} .rtable td.rv sup {font-weight: 400; color: #9a9da3; margin-left: 0.15rem;}
-.rbrand {display: flex; align-items: center; gap: 0.55rem;} .rbrand small {display: block; color: #8a8d93; font-size: 0.72rem;}
-.rav {display: inline-flex; align-items: center; justify-content: center; width: 1.7rem; height: 1.7rem; border-radius: 0.35rem;
+.rtable td {padding: 0.4rem; border-bottom: 1px solid rgba(0, 0, 0, 0.06); vertical-align: middle;}
+.rtable tr.me td {background: #ecf6ea;}
+.rtable td.rk {color: #6b7269; width: 1.6rem;} .rtable td.rb {width: 38%;}
+.rtable td.rv {font-weight: 600; white-space: nowrap;} .rtable td.rv sup {font-weight: 400; color: #6b7269; margin-left: 0.15rem;}
+.rbrand {display: flex; align-items: center; gap: 0.55rem;} .rbrand > div {min-width: 0;}
+.rbrand small {display: flex; align-items: center; color: #6b7269; font-size: 0.72rem; white-space: nowrap; max-width: 15rem;}
+.rbrand small .rpage {overflow: hidden; text-overflow: ellipsis; min-width: 0;}
+.rav {display: inline-flex; align-items: center; justify-content: center; width: 1.7rem; height: 1.7rem; border-radius: 0;
       color: #fff; font-size: 0.66rem; font-weight: 700; flex: none;}
-.ryou {font-size: 0.66rem; color: #1b7a33; background: #e3f4e6; border-radius: 1rem; padding: 0.05rem 0.4rem; margin-left: 0.3rem;}
+.rfav {width: 1.7rem; height: 1.7rem; border-radius: 0; object-fit: contain; flex: none;
+        background: #fff; border: 1px solid rgba(0, 0, 0, 0.1); padding: 0.15rem; box-sizing: border-box;}
+.rdocs {font-size: 0.62rem; color: #575d56; background: #e3eae1; border-radius: 0; padding: 0 0.3rem;
+         margin-left: 0.25rem; text-transform: uppercase; flex: none; cursor: help; letter-spacing: 0.03em;}
+.rdd {display: inline; flex: none;} .rdd summary {list-style: none; cursor: pointer; user-select: none;}
+.rdd summary::-webkit-details-marker {display: none;} .rdd summary:hover, .rdd[open] summary {background: #e3eae1; color: #000;}
+.rdpanel {position: absolute; left: 0.4rem; right: 0.4rem; z-index: 20; margin-top: 0.35rem; padding: 0.6rem 0.75rem;
+          background: #fff; border: 1px solid rgba(0, 0, 0, 0.15); border-radius: 0;
+          box-shadow: 0 6px 18px rgba(0, 0, 0, 0.12); white-space: normal; color: #000; font-size: 0.78rem;}
+.rdhead {margin-bottom: 0.4rem;}
+.rdrow {display: grid; grid-template-columns: 9.5rem 6.5rem 1fr 2.6rem; align-items: center; gap: 0.5rem; padding: 0.15rem 0;}
+.rdrow b {text-align: right;} .rdrow b.rdfew {color: #6b7269; font-weight: 400; cursor: help;} .rdn {color: #6b7269;}
+.rdpanel p {margin: 0.45rem 0 0; color: #575d56;} .rdpanel p.rdnote {font-size: 0.7rem; color: #6b7269;}
+.rdpanel ul {margin: 0.35rem 0 0; padding-left: 1rem; color: #575d56; font-size: 0.72rem;} .rdpanel li {margin: 0;}
+.ryou {font-size: 0.66rem; color: #000; background: #19e76e; border-radius: 0; padding: 0.05rem 0.4rem; margin-left: 0.3rem;}
 @media (max-width: 1100px) {.rwrap {grid-template-columns: 1fr;} .rwrap .rcard.rlist {height: auto;}
                             .rscroll {max-height: 360px;}}
-.kpi .v {font-size: 1.3rem; font-weight: 600; line-height: 1.35;}
-.kpi .v small {font-size: 0.78rem; color: #9a9da3; font-weight: 400;}
-.kpi .d {font-size: 0.72rem;} .kpi .up {color: #008a17;} .kpi .down {color: #dc3c3d;} .kpi .flat {color: #9a9da3;}
+.kpi .v {font-size: 1.45rem; font-weight: 450; line-height: 1.35;}
+.kpi .v small {font-size: 0.78rem; color: #6b7269; font-weight: 400;}
+.kpi .d {font-size: 0.72rem;} .kpi .up {color: #007a2b;} .kpi .down {color: #ac0eb2;} .kpi .flat {color: #6b7269;}
+/* charts, tables and form fields: square, like the rest */
+.rhead b, .rlab {font-weight: 500;}
 </style>""", unsafe_allow_html=True)
 
 
@@ -168,17 +210,37 @@ change_date = pd.to_datetime(change or first_dfs) if (change or first_dfs) else 
 # ---------------- navigation (sidebar) ----------------
 # Sidebar sections: related tabs together (e.g. Competitors next to Competitor sentiment).
 SECTIONS = {
-    "Overview": ["🏠 Overview"],
-    "Visibility": ["📈 Trends", "🧭 Prompts & actions", "🪜 Tier ladder"],
-    "Competition": ["🥊 Competitors", "🧪 Competitor sentiment"],
-    "Your brand": ["💬 Brand sentiment", "🎯 Positioning", "✅ Accuracy"],
-    "Sources": ["🔗 Citations", "🔢 Answer breakdown", "🔎 Fan-out queries"],
-    "Demand & market": ["🌍 AI TAM", "🔑 AI Keywords", "🔍 Search Trends", "🗣 LLM Mentions"],
-    "Impact": ["📊 AI referrals (GA4)", "🤖 Agent readiness"],
-    "Report": ["📝 Report"],
-    "Help": ["📖 Documentation"],
+    "Overview": ["Overview"],
+    "Visibility": ["Trends", "Prompts & actions", "Tier ladder"],
+    "Competition": ["Competitors", "Competitor sentiment"],
+    "Your brand": ["Brand sentiment", "Positioning", "Accuracy"],
+    "Sources": ["Citations", "Answer breakdown", "Fan-out queries"],
+    "Demand & market": ["AI TAM", "AI Keywords", "Search Trends", "LLM Mentions"],
+    "Impact": ["AI referrals (GA4)", "Agent readiness"],
+    "Report": ["Report"],
+    "Help": ["Documentation"],
 }
 PAGES = [x for v in SECTIONS.values() for x in v]
+PAGE_ICON = {"Overview": "home", "Trends": "show_chart", "Prompts & actions": "checklist", "Tier ladder": "stairs",
+             "Competitors": "groups", "Competitor sentiment": "compare_arrows", "Brand sentiment": "forum",
+             "Positioning": "target", "Accuracy": "fact_check", "Citations": "link", "Answer breakdown": "donut_small",
+             "Fan-out queries": "manage_search", "AI TAM": "public", "AI Keywords": "key", "Search Trends": "trending_up",
+             "LLM Mentions": "record_voice_over", "AI referrals (GA4)": "conversion_path", "Agent readiness": "smart_toy",
+             "Report": "description", "Documentation": "menu_book"}  # Material Symbols
+
+
+def page_slug(page: str) -> str:
+    """'Tier ladder' -> 'tier-ladder': the value of a ?page= link to that page."""
+    return "-".join(re.findall(r"[a-z0-9]+", page.lower()))
+
+
+# A link such as <a href="?page=tier-ladder" target="_self"> opens that page once; the parameter is then dropped so
+# the sidebar keeps working. It reloads the app, so the header filters go back to their defaults.
+_want = {page_slug(p): p for p in PAGES}.get(st.query_params.get("page", ""))
+if _want:
+    st.session_state["page"] = _want
+if "page" in st.query_params:
+    del st.query_params["page"]
 if st.session_state.get("page") not in PAGES:
     st.session_state["page"] = PAGES[0]
 
@@ -188,12 +250,13 @@ def _go(sec: str) -> None:
 
 
 with st.sidebar:
-    st.markdown("### AI Search Tracking")
     for sec, pages in SECTIONS.items():
-        st.caption(f"**{sec.upper()}**")
+        if pages != [sec]:  # a section that only holds its own page needs no heading
+            st.caption(f"**{sec}**")
         cur = st.session_state["page"]
         st.session_state[f"nav_{sec}"] = cur if cur in pages else None  # one selection across all sections
-        st.radio(sec, pages, key=f"nav_{sec}", label_visibility="collapsed", on_change=_go, args=(sec,))
+        st.radio(sec, pages, key=f"nav_{sec}", label_visibility="collapsed", on_change=_go, args=(sec,),
+                 format_func=lambda p: f":material/{PAGE_ICON[p]}: {p}")
     PAGE = st.session_state["page"]
     st.divider()
     src = con.execute("""SELECT source, min(run_date), max(run_date), count(*) FROM runs GROUP BY 1 ORDER BY 2""").fetchall()
@@ -203,11 +266,11 @@ with st.sidebar:
     if change_date is not None:
         st.caption(f"Tracking changed on **{change_date.date()}**. Marked on every chart.")
 
-if PAGE in ("📖 Documentation", "🗣 LLM Mentions", "🔑 AI Keywords", "🔍 Search Trends", "🤖 Agent readiness"):  # own data: no filters
+if PAGE in ("Documentation", "LLM Mentions", "AI Keywords", "Search Trends", "Agent readiness"):  # own data: no filters
     st.subheader(PAGE)
-    {"📖 Documentation": lambda: docs.render(st, S, con), "🗣 LLM Mentions": lambda: ai_tabs.mentions(st, con),
-     "🔑 AI Keywords": lambda: ai_tabs.keywords(st, con),
-     "🔍 Search Trends": lambda: ai_tabs.search_trends(st, con), "🤖 Agent readiness": lambda: impact.agent_tab(st)}[PAGE]()
+    {"Documentation": lambda: docs.render(st, S, con), "LLM Mentions": lambda: ai_tabs.mentions(st, con),
+     "AI Keywords": lambda: ai_tabs.keywords(st, con),
+     "Search Trends": lambda: ai_tabs.search_trends(st, con), "Agent readiness": lambda: impact.agent_tab(st)}[PAGE]()
     st.stop()
 
 # ---------------- filters (top row) ----------------
@@ -267,7 +330,7 @@ COMPARE = ["Previous period", "Same period last year", "Custom", "No comparison"
 # One sticky filter row: period, comparison, market, topic, names, grouping, run.
 HDR = st.container(key="hdr")
 with HDR:
-    r = st.columns([1.05, 1.2, 1.5, 1.8, 1.3, 1.2, 0.8, 0.85], vertical_alignment="bottom")
+    r = st.columns([1.45, 1.65, 1.3, 1.2, 1.7, 1.25, 0.85, 1.15], vertical_alignment="bottom")
     EXTRA = st.container()  # custom date pickers, only when a "Custom" period or comparison is chosen
     HDR_LINE = st.empty()   # the "period · market · topics …" summary line, filled in below
 preset = r[0].selectbox("Period", PRESETS, index=1, key="preset")
@@ -315,7 +378,7 @@ with r[5].popover("Names: " + ("all" if len(_checked) == len(GROUPS) else
     st.caption("Edit the names in config/brands.yaml, then run `uv run trydecoding tag-names`.")
 names = [g for g in GROUPS if st.session_state.get(f"name_{g}", True)]
 grain = r[6].selectbox("Group by", ["day", "week", "month"], index=0, key="grain")
-metrics.apply_views(con, names, branded=PAGE == "💬 Brand sentiment", competitor=PAGE == "🧪 Competitor sentiment")
+metrics.apply_views(con, names, branded=PAGE == "Brand sentiment", competitor=PAGE == "Competitor sentiment")
 
 F = dict(start=start, end=end, region=region, topic=topic, goal=goal, persona=persona)
 PREV = None if cmp_mode == "No comparison" else dict(F, start=c0, end=c1)
@@ -391,8 +454,8 @@ def change_rule(y_title: str | None = None):
         return None
     late = (change_date - pd.Timestamp(start)) > 0.6 * (pd.Timestamp(end) - pd.Timestamp(start))
     d = pd.DataFrame({"date": [change_date], "label": ["Switched to DataForSEO →" if not late else "Switched to DataForSEO ⇢"]})
-    rule = alt.Chart(d).mark_rule(strokeDash=[4, 4], color="#666", strokeWidth=1.5).encode(x="date:T")
-    text = alt.Chart(d).mark_text(align="right" if late else "left", dx=-5 if late else 5, dy=-6, color="#666",
+    rule = alt.Chart(d).mark_rule(strokeDash=[4, 4], color=theme.SOFT, strokeWidth=1.5).encode(x="date:T")
+    text = alt.Chart(d).mark_text(align="right" if late else "left", dx=-5 if late else 5, dy=-6, color=theme.SOFT,
                                   fontSize=11).encode(
         x="date:T", y=alt.value(8), text="label")
     return rule + text
@@ -423,7 +486,7 @@ def layered(ch):
 
 
 def annotations_editor(key: str = "annot") -> None:
-    with st.expander(f"📌 Annotations ({len(annotations.load())}) · mark page launches, refreshes and campaigns on the charts"):
+    with st.expander(f"Annotations ({len(annotations.load())}) · mark page launches, refreshes and campaigns on the charts"):
         st.caption("Add a row per change: date, a short label, the kind and the URL. They show as violet dotted lines "
                    "on the trend charts (hover for the note). Saved to `config/annotations.csv`.")
         ed = st.data_editor(annotations.load(), num_rows="dynamic", hide_index=True, use_container_width=True,
@@ -478,24 +541,24 @@ HDR_LINE.markdown(f"<div class='hdrline'>{start} → {end} · {', '.join(region)
             f"{'all your names' if set(names) >= set(GROUPS) else ('names: ' + ', '.join(names) if names else 'no names')} · "
             f"{'no comparison' if PREV is None else f'compared with {c0} → {c1}'}</div>", unsafe_allow_html=True)
 
-if PAGE in ("💬 Brand sentiment", "🧪 Competitor sentiment", "🌍 AI TAM", "🏠 Overview", "🎯 Positioning",
-            "📊 AI referrals (GA4)", "📝 Report"):  # own KPIs; the visibility KPI row doesn't apply
+if PAGE in ("Brand sentiment", "Competitor sentiment", "AI TAM", "Overview", "Positioning",
+            "AI referrals (GA4)", "Report"):  # own KPIs; the visibility KPI row doesn't apply
     st.subheader(PAGE)
-    if PAGE == "💬 Brand sentiment":
+    if PAGE == "Brand sentiment":
         insights.sentiment(st, con, F)
-        st.caption("The positioning audit moved to **🎯 Positioning**.")
-    elif PAGE == "🎯 Positioning":
-        t_time, t_audit = st.tabs(["📈 Over time", "🔍 Positioning audit"])
+        st.caption("The positioning audit moved to **Positioning**.")
+    elif PAGE == "Positioning":
+        t_time, t_audit = st.tabs(["Over time", "Positioning audit"])
         with t_time:
             impact.positioning_trend(st, con, F)
         with t_audit:
             insights.positioning_audit(st, con, F)
-    elif PAGE == "🏠 Overview":
+    elif PAGE == "Overview":
         impact.overview(st, con, F, PREV, grain, kpi_row, layered)
         annotations_editor("overview")
-    elif PAGE == "📊 AI referrals (GA4)":
+    elif PAGE == "AI referrals (GA4)":
         impact.ga4_tab(st, con, F, kpi_row)
-    elif PAGE == "📝 Report":
+    elif PAGE == "Report":
         st.caption("A markdown report of insights, data and recommendations for the period, comparison, markets, "
                    "topics and goals chosen in the bar above. Pick **Custom** under Period for any date range.")
         sig = (str(F["start"]), str(F["end"]), tuple(region), tuple(topic), tuple(goal), tuple(persona), tuple(names),
@@ -514,7 +577,7 @@ if PAGE in ("💬 Brand sentiment", "🧪 Competitor sentiment", "🌍 AI TAM", 
         else:
             st.info("Choose the period above, then click **Generate report**.")
     else:
-        {"🧪 Competitor sentiment": insights.competitor_sentiment, "🌍 AI TAM": insights.ai_tam}[PAGE](st, con, F)
+        {"Competitor sentiment": insights.competitor_sentiment, "AI TAM": insights.ai_tam}[PAGE](st, con, F)
     st.stop()
 
 k = metrics.kpis(con, F)
@@ -550,7 +613,7 @@ def show_answer(r):
     """Answer detail for one prompts_table row."""
     pos = "" if pd.isna(r["position"]) else f"#{int(r['position'])}"
     txt = lambda k: r[k] if isinstance(r[k], str) else ""  # noqa: E731 - NaN/None -> ""
-    act = f"{ACTION_ICON.get(r['action'], '')} {r['action']}" if txt("action") else "Not analysed yet"
+    act = r['action'] if txt("action") else "Not analysed yet"
     st.divider()
     st.subheader(r["prompt"])
     m1, m2, m3, m4 = st.columns(4)
@@ -585,7 +648,7 @@ def show_answer(r):
 
 
 # ---------------- Trends ----------------
-if PAGE == "📈 Trends":
+if PAGE == "Trends":
     d = metrics.daily(con, F, grain)
     if d.empty:
         st.info("No answers in this range.")
@@ -600,7 +663,7 @@ if PAGE == "📈 Trends":
                 dp["period"] = "Comparison"
                 d = pd.concat([d, dp], ignore_index=True)
         periods = list(dict.fromkeys(d["period"]))
-        st.caption(f"Solid blue = selected period. Grey dashed = comparison period ({c0} → {c1}), shifted onto the same dates."
+        st.caption(f"Solid green = selected period. Grey dashed = comparison period ({c0} → {c1}), shifted onto the same dates."
                    if len(periods) > 1 else "")
         left, right = st.columns(2)
         for col, (field, title) in zip([left, right, left, right], [
@@ -615,13 +678,16 @@ if PAGE == "📈 Trends":
                          alt.Tooltip(f"{field}:Q", title=title, format=".2f" if is_pos else ".1%"),
                          alt.Tooltip("answers:Q", title="Answers"), alt.Tooltip("source:N", title="Source"),
                          alt.Tooltip("period:N", title="Period")])
-            pscale = alt.Scale(domain=periods, range=[BLUE, GREY][:len(periods)])
+            pscale = alt.Scale(domain=periods, range=[OWN_COLOR, GREY][:len(periods)])
             ch = base.mark_line(strokeWidth=2, point=alt.OverlayMarkDef(size=40)).encode(
                 color=alt.Color("period:N", scale=pscale, legend=alt.Legend(orient="top", title=None)
                                 if len(periods) > 1 else None),
                 strokeDash=alt.StrokeDash("period:N", scale=alt.Scale(domain=periods, range=[[1, 0], [5, 4]][:len(periods)]),
                                           legend=None))
-            if field in ("share_of_voice", "avg_position"):
+            # The second, same-list measure is drawn only when it differs: with one source the two are identical.
+            two = (field in ("share_of_voice", "avg_position")
+                   and (d[field] - d[f"{field}_same"]).abs().max() > 1e-6)
+            if two:
                 # Two measures (colour) x selected/comparison period (dash).
                 SOV_AS, SOV_SAME = "As shown (each source's brand list)", "Same brand list for both"
                 ld = d.melt(id_vars=["date", "period", "answers", "source"],
@@ -632,7 +698,7 @@ if PAGE == "📈 Trends":
                     x=alt.X("date:T", title=None),
                     y=alt.Y("v:Q", title=None, axis=alt.Axis(format="" if is_pos else "%", grid=True),
                             scale=alt.Scale(reverse=True, zero=False) if is_pos else alt.Scale(zero=True)),
-                    color=alt.Color("measure:N", scale=alt.Scale(domain=[SOV_AS, SOV_SAME], range=[BLUE, ORANGE]),
+                    color=alt.Color("measure:N", scale=alt.Scale(domain=[SOV_AS, SOV_SAME], range=[OWN_COLOR, ORANGE]),
                                     legend=alt.Legend(orient="top", title=None, labelLimit=260)),
                     strokeDash=alt.StrokeDash("period:N", scale=alt.Scale(
                         domain=periods, range=[[1, 0], [5, 4]][:len(periods)]), legend=None),
@@ -645,7 +711,7 @@ if PAGE == "📈 Trends":
                              alt.Tooltip("period:N", title="Period")])
             col.markdown(f"**{title}**")
             col.altair_chart(layered(ch), use_container_width=True)
-            if field in ("share_of_voice", "avg_position") and len(periods) > 1:
+            if two and len(periods) > 1:
                 col.caption("Dashed, faded = comparison period.")
 
         st.markdown("**Recommendation tier over time** · how ChatGPT frames you, from Championed to Not mentioned")
@@ -675,7 +741,7 @@ if PAGE == "📈 Trends":
     annotations_editor("trends")
 
 # ---------------- Prompts & actions ----------------
-if PAGE == "🧭 Prompts & actions":
+if PAGE == "Prompts & actions":
     p = metrics.prompts_table(con, F)
     if p.empty:
         st.info("No prompts in this range.")
@@ -689,14 +755,14 @@ if PAGE == "🧭 Prompts & actions":
             st.markdown("**What to do next** · latest answer per prompt and market")
             ac = p.groupby("action", dropna=False).size().reset_index(name="prompts").sort_values("prompts", ascending=False)
             ac["action"] = ac["action"].fillna("Not analysed")
-            st.altair_chart(alt.Chart(ac).mark_bar(color=BLUE, cornerRadiusEnd=4).encode(
+            st.altair_chart(alt.Chart(ac).mark_bar(color=OWN_COLOR, cornerRadiusEnd=0).encode(
                 x=alt.X("prompts:Q", title=None), y=alt.Y("action:N", sort="-x", title=None),
                 tooltip=["action", "prompts"]), use_container_width=True)
         with a2:
             st.markdown("**Tier ladder** · latest answer per prompt and market")
             tl = p.groupby("tier").size().reindex(metrics.TIER_ORDER).dropna().reset_index(name="prompts")
             tl["label"] = tl["tier"].map(TIER_LABEL)
-            st.altair_chart(alt.Chart(tl).mark_bar(cornerRadiusEnd=4).encode(
+            st.altair_chart(alt.Chart(tl).mark_bar(cornerRadiusEnd=0).encode(
                 x=alt.X("prompts:Q", title=None),
                 y=alt.Y("label:N", sort=[TIER_LABEL[x] for x in metrics.TIER_ORDER], title=None),
                 color=alt.Color("tier:N", legend=None, scale=alt.Scale(
@@ -716,7 +782,7 @@ if PAGE == "🧭 Prompts & actions":
         if q:
             v = v[v["prompt"].str.contains(q, case=False, na=False)]
         v = v.sort_values(["priority", "visibility_period"], ascending=[True, True])
-        v["Action"] = v["action"].map(lambda x: f"{ACTION_ICON.get(x, '')} {x}" if x else "")
+        v["Action"] = v["action"].map(lambda x: x or "")
         v["Position"] = v["position"].map(lambda x: "" if pd.isna(x) else f"#{int(x)}")
         table = v[["Action", "Tier", "why_label", "Position", "visibility_period", "prompt", "target_how", "target_url",
                    "outreach",
@@ -725,7 +791,7 @@ if PAGE == "🧭 Prompts & actions":
         sel = st.dataframe(
             table, hide_index=True, use_container_width=True, height=420, on_select="rerun", selection_mode="single-row",
             column_config={
-                "visibility_period": st.column_config.ProgressColumn("Visibility (period)", format="%.0f%%",
+                "visibility_period": st.column_config.ProgressColumn("Visibility (period)", format="percent",
                                                                      min_value=0, max_value=1),
                 "prompt": st.column_config.TextColumn("Prompt", width="large"),
                 "detail": st.column_config.TextColumn("Why / what", width="large"),
@@ -741,7 +807,7 @@ if PAGE == "🧭 Prompts & actions":
                 "outreach": st.column_config.ListColumn("Third-party pages it leaned on", width="medium"),
                 "run_date": st.column_config.DateColumn("Last run"), "topic": "Topic", "region": "Market",
                 "why_label": st.column_config.TextColumn("Why not named", width="small",
-                                                         help="What the answer names instead (🪜 Tier ladder › Why not "
+                                                         help="What the answer names instead (Tier ladder › Why not "
                                                               "mentioned)")})
         rows = sel.selection.rows if sel and sel.selection else []
         if rows:
@@ -749,12 +815,12 @@ if PAGE == "🧭 Prompts & actions":
 
 # ---------------- Tier ladder ----------------
 TIER_MEANING = {
-    "championed": ("Named as the top pick or the best fit", "🛡 Protect: keep the cited pages fresh"),
-    "shortlisted": ("In the list of good options, not the top pick", "⚔️ Compete: give a reason to pick you first"),
-    "neutral": ("Mentioned, with no recommendation", "💡 Give a reason: clear use cases and proof"),
-    "mixed": ("Recommended with caveats or concerns", "🔄 Refresh: fix the pages behind the caveats"),
-    "discouraged": ("Advised against, or framed negatively", "⚠️ Fix framing: correct the sources"),
-    "not_mentioned": ("Not in the answer at all", "✍️ Create or 📣 Outreach: get into the cited sources"),
+    "championed": ("Named as the top pick or the best fit", "Protect: keep the cited pages fresh"),
+    "shortlisted": ("In the list of good options, not the top pick", "Compete: give a reason to pick you first"),
+    "neutral": ("Mentioned, with no recommendation", "Give a reason: clear use cases and proof"),
+    "mixed": ("Recommended with caveats or concerns", "Refresh: fix the pages behind the caveats"),
+    "discouraged": ("Advised against, or framed negatively", "Fix framing: correct the sources"),
+    "not_mentioned": ("Not in the answer at all", "Create or Outreach: get into the cited sources"),
     "unscored": ("Named, but the judge hasn't graded it yet", "Run the judge: uv run trydecoding analyze"),
 }
 REASON_COLORS = {"direct_rival": "#d64545", "default_choice": "#e8a33d", "other_category": "#8e6bd8",
@@ -775,7 +841,7 @@ def why_not_mentioned(p: pd.DataFrame) -> None:
                f"the rest by the free rules." if nj else
                "Labelled by the free rules. Run the judge to label what each answer actually recommends.")
     todo = len(nm) - nj
-    with j2.popover("🧑‍⚖️ Label with judge", disabled=todo == 0):
+    with j2.popover("Label with judge", disabled=todo == 0):
         st.write(f"{todo:,} not-mentioned answers without a judge label.")
         st.caption(f"About ${todo * why_label.COST_PER_ANSWER:.2f} with {judge.model_name()} (Claude Code), a few "
                    "minutes. Each answer is labelled once.")
@@ -816,7 +882,7 @@ def why_not_mentioned(p: pd.DataFrame) -> None:
             y=alt.Y("Reason:N", sort=order, title=None, axis=alt.Axis(labelOverlap=False, labelLimit=170)),
             x=alt.X("answers:Q", title=None),
             color=alt.Color("intent:N", title=None, legend=alt.Legend(orient="top"),
-                            scale=alt.Scale(domain=["commercial", "informational"], range=[BLUE, "#b8d4f5"])),
+                            scale=alt.Scale(domain=["commercial", "informational"], range=[OWN_COLOR, theme.GREY_LIGHT])),
             tooltip=["Reason", "intent", "answers"]).properties(height=200), use_container_width=True)
     with c2:
         tb = nm.groupby("why").agg(answers=("prompt", "size"),
@@ -843,7 +909,7 @@ def why_not_mentioned(p: pd.DataFrame) -> None:
                         scale=alt.Scale(domain=order, range=[REASON_COLORS[i] for i in ri["id"]])),
         order=alt.Order("rank:Q"), tooltip=["topic", "Reason", "answers"]
     ).transform_calculate(rank=f"indexof({order}, datum.Reason)").properties(
-        height=max(160, 22 * bt["topic"].nunique())), use_container_width=True)
+        height=100 + 26 * bt["topic"].nunique()), use_container_width=True)
     never = nm[nm["visibility_period"] == 0]
     st.markdown(f"**Never named in the period** · {never['prompt'].nunique():,} prompts, with the reason in their "
                 "latest answer")
@@ -858,7 +924,7 @@ def why_not_mentioned(p: pd.DataFrame) -> None:
                      "evidence": st.column_config.TextColumn("Evidence", width="large")})
 
 
-if PAGE == "🪜 Tier ladder":
+if PAGE == "Tier ladder":
     p = metrics.prompts_table(con, F)
     if p.empty:
         st.info("No prompts in this range.")
@@ -889,7 +955,7 @@ if PAGE == "🪜 Tier ladder":
         l1, l2 = st.columns([1.3, 3])
         with l1:
             order = [TIER_LABEL[t] for t in metrics.TIER_ORDER]
-            st.altair_chart(alt.Chart(lad).mark_bar(cornerRadiusEnd=4).encode(
+            st.altair_chart(alt.Chart(lad).mark_bar(cornerRadiusEnd=0).encode(
                 x=alt.X("answers:Q", title=None), y=alt.Y("Tier:N", sort=order, title=None),
                 color=alt.Color("tier:N", legend=None, scale=alt.Scale(domain=list(TIER_COLORS),
                                                                        range=list(TIER_COLORS.values()))),
@@ -914,7 +980,7 @@ if PAGE == "🪜 Tier ladder":
                             scale=alt.Scale(domain=order, range=[TIER_COLORS[t] for t in metrics.TIER_ORDER])),
             order=alt.Order("rank:Q"), tooltip=["topic", "Tier", "n"],
         ).transform_calculate(rank=f"indexof({order}, datum.Tier)").properties(
-            height=max(160, 22 * bt["topic"].nunique())), use_container_width=True)
+            height=100 + 26 * bt["topic"].nunique()), use_container_width=True)
 
         why_not_mentioned(p)
 
@@ -926,7 +992,7 @@ if PAGE == "🪜 Tier ladder":
         st.caption(f"**{TIER_LABEL[t]}**: {TIER_MEANING[t][0]}. → {TIER_MEANING[t][1]}")
         v = p[p.tier == t].sort_values(["topic", "prompt", "region"])
         v["Position"] = v["position"].map(lambda x: "" if pd.isna(x) else f"#{int(x)}")
-        v["Action"] = v["action"].map(lambda x: f"{ACTION_ICON.get(x, '')} {x}" if x else "")
+        v["Action"] = v["action"].map(lambda x: x or "")
         cols = ["prompt", "said", "brands", "Position", "Action", "region", "topic"] + (["Change"] if PREV else [])
         sel = st.dataframe(v[cols], hide_index=True, use_container_width=True, height=420, on_select="rerun",
                            selection_mode="single-row", key=f"ladder_table_{t}", column_config={
@@ -943,17 +1009,17 @@ if PAGE == "🪜 Tier ladder":
             show_answer(v.iloc[rows[0]])
 
 # ---------------- Competitors ----------------
-if PAGE == "🥊 Competitors":
+if PAGE == "Competitors":
     comp = metrics.competitors(con, F, top=15)
     if comp.empty:
         st.info("No brand mentions in this range.")
     else:
         comp["who"] = comp["brand"].map(lambda b: "You" if b == OWN else "Other")
         st.markdown("**Visibility by brand** · share of answers that name each brand")
-        st.altair_chart(alt.Chart(comp).mark_bar(cornerRadiusEnd=4).encode(
+        st.altair_chart(alt.Chart(comp).mark_bar(cornerRadiusEnd=0).encode(
             x=alt.X("visibility:Q", axis=alt.Axis(format="%"), title=None),
             y=alt.Y("brand:N", sort="-x", title=None),
-            color=alt.Color("who:N", legend=None, scale=alt.Scale(domain=["You", "Other"], range=[BLUE, "#c4c4c4"])),
+            color=alt.Color("who:N", legend=None, scale=alt.Scale(domain=["You", "Other"], range=[OWN_COLOR, theme.GREY_LIGHT])),
             tooltip=["brand", alt.Tooltip("visibility:Q", format=".1%"), alt.Tooltip("share_of_voice:Q", format=".1%"),
                      alt.Tooltip("avg_position:Q", format=".1f"), "answers_named"]), use_container_width=True)
         st.dataframe(comp.drop(columns="who"), hide_index=True, use_container_width=True, column_config={
@@ -974,7 +1040,7 @@ if PAGE == "🥊 Competitors":
                 tooltip=["brand", "label", "n"]), use_container_width=True)
 
 # ---------------- Citations ----------------
-if PAGE == "🔗 Citations":
+if PAGE == "Citations":
     kinds = metrics.citation_kinds(con, F)
     doms = metrics.citation_domains(con, F)
     if doms.empty:
@@ -984,9 +1050,9 @@ if PAGE == "🔗 Citations":
         with l:
             st.markdown("**What kind of pages ChatGPT cites**")
             kinds["who"] = kinds["kind"].map(lambda x: "You" if x.startswith("own") else "Other")
-            st.altair_chart(alt.Chart(kinds).mark_bar(cornerRadiusEnd=4).encode(
+            st.altair_chart(alt.Chart(kinds).mark_bar(cornerRadiusEnd=0).encode(
                 x=alt.X("n:Q", title=None), y=alt.Y("kind:N", sort="-x", title=None),
-                color=alt.Color("who:N", legend=None, scale=alt.Scale(domain=["You", "Other"], range=[BLUE, "#c4c4c4"])),
+                color=alt.Color("who:N", legend=None, scale=alt.Scale(domain=["You", "Other"], range=[OWN_COLOR, theme.GREY_LIGHT])),
                 tooltip=["kind", "n"]), use_container_width=True)
         with r_:
             st.markdown("**Most-cited domains**")
@@ -997,10 +1063,10 @@ if PAGE == "🔗 Citations":
         if not cb.empty:
             st.markdown("**Whose pages get cited** · citations to each brand's own domains (yours vs competitors')")
             cb["who"] = cb["own"].map(lambda o: "You" if o else "Other")
-            st.altair_chart(alt.Chart(cb).mark_bar(cornerRadiusEnd=4).encode(
+            st.altair_chart(alt.Chart(cb).mark_bar(cornerRadiusEnd=0).encode(
                 x=alt.X("share_of_citations:Q", axis=alt.Axis(format="%"), title=None),
                 y=alt.Y("brand:N", sort="-x", title=None),
-                color=alt.Color("who:N", legend=None, scale=alt.Scale(domain=["You", "Other"], range=[BLUE, "#c4c4c4"])),
+                color=alt.Color("who:N", legend=None, scale=alt.Scale(domain=["You", "Other"], range=[OWN_COLOR, theme.GREY_LIGHT])),
                 tooltip=["brand", "citations", "prompts",
                          alt.Tooltip("share_of_citations:Q", title="Share of all citations", format=".1%")]),
                 use_container_width=True)
@@ -1009,11 +1075,11 @@ if PAGE == "🔗 Citations":
                      column_config={"url": st.column_config.LinkColumn("URL")})
 
 # ---------------- Answer breakdown ----------------
-if PAGE == "🔢 Answer breakdown":
+if PAGE == "Answer breakdown":
     anatomy.render(st, con, F)
 
 # ---------------- Fan-out ----------------
-if PAGE == "🔎 Fan-out queries":
+if PAGE == "Fan-out queries":
     fo = metrics.fanout(con, F)
     st.markdown("**Searches ChatGPT ran behind the scenes** to build its answers. Pages that rank for these get cited.")
     if fo.empty:
@@ -1023,10 +1089,10 @@ if PAGE == "🔎 Fan-out queries":
         st.dataframe(fo, hide_index=True, use_container_width=True, height=600, column_config={
             "query": st.column_config.TextColumn("Fan-out query", width="large"), "times": "Times run",
             "prompts": "Prompts", "visibility_when_run": st.column_config.ProgressColumn(
-                "You named when it ran", format="%.0f%%", min_value=0, max_value=1)})
+                "You named when it ran", format="percent", min_value=0, max_value=1)})
 
 # ---------------- Accuracy ----------------
-if PAGE == "✅ Accuracy":
+if PAGE == "Accuracy":
     acc = metrics.accuracy_issues(con, F)
     st.markdown("**What ChatGPT says about you, checked against `config/facts.yaml`**")
     if acc.empty:

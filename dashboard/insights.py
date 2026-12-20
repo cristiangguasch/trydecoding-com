@@ -1,4 +1,4 @@
-"""💬 Brand sentiment, 🧪 Competitor sentiment and 🌍 AI TAM tabs.
+"""Brand sentiment, Competitor sentiment and AI TAM tabs.
 
 Brand sentiment reads prompts that name your brand ("What are the main use cases for Decoding?"). They always
 name you, so they say nothing about visibility and are left out of every other tab; here they show how ChatGPT
@@ -12,15 +12,15 @@ import altair as alt
 import pandas as pd
 
 from trydecoding import config, metrics, tam
+import theme  # noqa: E402
 
 TIER_LABEL = {"championed": "Championed", "shortlisted": "Shortlisted", "neutral": "Neutral", "mixed": "Mixed",
               "discouraged": "Discouraged", "not_mentioned": "Not mentioned", "unscored": "Not scored yet"}
-TIER_COLORS = {"championed": "#1757ac", "shortlisted": "#519ced", "neutral": "#b6d5f8",
-               "mixed": "#f18a59", "discouraged": "#dc3c3d", "not_mentioned": "#d9d9d9", "unscored": "#efefef"}
+TIER_COLORS = theme.TIER_COLORS
 pct = lambda x: "–" if x is None or pd.isna(x) else f"{x:.0%}"  # noqa: E731
 
 
-# ---------------- 💬 Brand sentiment ----------------
+# ---------------- Brand sentiment ----------------
 def sentiment(st, con, F: dict) -> None:
     """`con` has apply_views(..., branded=True): `runs` holds only prompts that name your brand."""
     st.caption("Prompts that name your brand, e.g. *\"Is Decoding good for agencies?\"*. They always name "
@@ -97,8 +97,8 @@ def sentiment(st, con, F: dict) -> None:
         "quote": st.column_config.TextColumn("Latest quote about you", width="large")})
 
 
-# ---------------- 🔍 Positioning audit (Brand sentiment tab) ----------------
-STATUS = {"aligned": "🟢 Aligned", "partial": "🟡 Partial", "gap": "🟠 Gap", "contradicted": "🔴 Contradicted"}
+# ---------------- Positioning audit (Brand sentiment tab) ----------------
+STATUS = {"aligned": "✓ Aligned", "partial": "~ Partial", "gap": "✕ Gap", "contradicted": "! Contradicted"}
 
 
 def positioning_audit(st, con, F: dict) -> None:
@@ -168,7 +168,7 @@ def positioning_audit(st, con, F: dict) -> None:
     left.markdown(f"**Gap analysis by Claude** · one {a.get('model', 'Claude')} call over the numbers above, your "
                   f"positioning and facts, and {a.get('sample_sentences', 90)} sample sentences. Usually well under "
                   "$1; the actual cost is shown after.")
-    if right.button("🔍 Run audit", type="primary", use_container_width=True, key="audit_run"):
+    if right.button("Run audit", type="primary", use_container_width=True, key="audit_run"):
         with st.spinner("Claude is reading what ChatGPT says about you (1–3 min)…"):
             try:
                 st.session_state["audit_last"] = positioning.run_audit(d, cov, period)
@@ -207,7 +207,7 @@ def positioning_audit(st, con, F: dict) -> None:
                                                                              key=lambda r: r["priority"])))
 
 
-# ---------------- 🧪 Competitor sentiment ----------------
+# ---------------- Competitor sentiment ----------------
 def competitor_sentiment(st, con, F: dict) -> None:
     """`con` has apply_views(..., competitor=True): `runs` holds only competitor-sentiment prompts."""
     st.caption("How ChatGPT talks about each **main competitor when asked about it directly**: the same six "
@@ -291,7 +291,7 @@ def competitor_sentiment(st, con, F: dict) -> None:
     base = alt.Chart(q).encode(x=alt.X("brand:N", sort=list(by["brand"]), title=None, axis=alt.Axis(labelAngle=-30)),
                                y=alt.Y("question:N", title=None))
     st.altair_chart((base.mark_rect().encode(
-        color=alt.Color("positive:Q", scale=alt.Scale(scheme="blues", domain=[0, 1]), legend=None),
+        color=alt.Color("positive:Q", scale=alt.Scale(range=theme.SEQUENTIAL, domain=[0, 1]), legend=None),
         tooltip=[alt.Tooltip("brand:N", title="Brand"), alt.Tooltip("question:N", title="Question"),
                  alt.Tooltip("n:Q", title="Scored answers"), alt.Tooltip("positive:Q", format=".0%"),
                  alt.Tooltip("negative:Q", format=".0%")])
@@ -299,7 +299,7 @@ def competitor_sentiment(st, con, F: dict) -> None:
             "datum.positive > 0.6", alt.value("white"), alt.value("#222")))), use_container_width=True)
 
 
-# ---------------- 🌍 AI TAM ----------------
+# ---------------- AI TAM ----------------
 def ai_tam(st, con, F: dict) -> None:
     st.caption("**AI TAM**: the topics where ChatGPT could recommend you, and how much AI demand sits behind each. "
                "Demand = estimated monthly AI searches (DataForSEO AI Keyword Data, US) for each topic's keywords: "
@@ -336,7 +336,7 @@ def ai_tam(st, con, F: dict) -> None:
         y=alt.Y(f"{label}:N", sort=g[label].tolist(), title=None, axis=alt.Axis(labelLimit=280)),
         x=alt.X("v:Q", title="Monthly AI searches", stack=True),
         color=alt.Color("part:N", sort=order, title=None, legend=alt.Legend(orient="top"),
-                        scale=alt.Scale(domain=order, range=["#1757ac", "#b6d5f8", "#dc3c3d", "#d9d9d9"])),
+                        scale=alt.Scale(domain=order, range=[TIER_COLORS[x] for x in ("championed", "neutral", "discouraged", "not_mentioned")])),
         order=alt.Order("rank:Q"),
         tooltip=[alt.Tooltip(f"{label}:N", title=view), alt.Tooltip("part:N", title="Part"),
                  alt.Tooltip("v:Q", title="Monthly AI searches", format=",.0f")]
@@ -347,7 +347,7 @@ def ai_tam(st, con, F: dict) -> None:
     ev = st.dataframe(show, hide_index=True, use_container_width=True, on_select="rerun", selection_mode="single-row",
                       key="tam_tbl", column_config={
                           "demand": st.column_config.NumberColumn("AI demand", format="%d"),
-                          "visibility": st.column_config.ProgressColumn("Visibility", format="%.0f%%", min_value=0, max_value=1),
+                          "visibility": st.column_config.ProgressColumn("Visibility", format="percent", min_value=0, max_value=1),
                           "positive_share": st.column_config.NumberColumn("Positive", format="percent"),
                           "negative_share": st.column_config.NumberColumn("Negative", format="percent"),
                           "won": st.column_config.NumberColumn("Won", format="%d"),

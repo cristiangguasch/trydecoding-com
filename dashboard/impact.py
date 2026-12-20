@@ -14,12 +14,13 @@ import altair as alt
 import pandas as pd
 
 from trydecoding import agentready, config, metrics, positioning, segments, site, tam
+import theme  # noqa: E402
 
-BLUE, ORANGE, AQUA, YELLOW, VIOLET, RED, GREEN = "#257de0", "#f47230", "#00b894", "#f2a600", "#6a4ce2", "#ec4647", "#008a17"
-GREY = "#c4c4c4"
+OWN_COLOR, GOOD, WARN, BAD, ORANGE, VIOLET = theme.OWN, theme.GOOD, theme.WARN, theme.BAD, theme.ORANGE, theme.VIOLET
+GREY = theme.GREY_LIGHT
 GA4_DIR = config.ROOT / "data" / "ga4"
-STATUS_ICON = {"pass": "✅ Pass", "partial": "🟡 Partial", "fail": "❌ Fail",
-               "aligned": "✅ Aligned", "gap": "❌ Gap", "unwanted": "⚠️ Unwanted"}
+STATUS_ICON = {"pass": "✓ Pass", "partial": "~ Partial", "fail": "✕ Fail",
+               "aligned": "✓ Aligned", "gap": "✕ Gap", "unwanted": "! Unwanted"}
 
 
 def _pct(v):
@@ -127,11 +128,36 @@ def goal_of_path(path: str) -> str | None:
 
 # ---------------------------------------------------------------- Recommendation share card
 
-REC_COLORS = {"championed": "#1757ac", "shortlisted": "#519ced", "neutral": "#b6d5f8", "mixed": "#f18a59",
-              "discouraged": "#dc3c3d", "not_mentioned": "#e6e6e6"}
+REC_COLORS = theme.TIER_COLORS
 REC_LABEL = {"championed": "Championed", "shortlisted": "Shortlisted", "neutral": "Neutral", "mixed": "Mixed",
              "discouraged": "Discouraged", "not_mentioned": "No mention"}
-AVATAR = ["#1757ac", "#00897b", "#6a4ce2", "#c2185b", "#ef6c00", "#2e7d32", "#5d4037", "#455a64"]
+EST_COVERAGE = metrics.EST_COVERAGE
+AVATAR = theme.AVATAR
+
+
+FAVICONS = Path(__file__).resolve().parent / "favicons"  # from scripts/fetch_favicons.py
+FAV_MIME = {"png": "image/png", "jpg": "image/jpeg", "gif": "image/gif", "ico": "image/x-icon", "webp": "image/webp"}
+
+
+def _favicons(mtime: float) -> dict:
+    """domain -> data: URI of its saved favicon, inlined so the page loads no image from anywhere else."""
+    import base64
+    out = {}
+    for f in sorted(FAVICONS.glob("*.*")):
+        ext = f.suffix.lstrip(".").lower()
+        if ext in FAV_MIME:
+            out[f.stem.lower()] = f"data:{FAV_MIME[ext]};base64,{base64.b64encode(f.read_bytes()).decode()}"
+    return out
+
+
+_fav_cache: dict = {}
+
+
+def favicon_uri(domain: str) -> str | None:
+    mtime = FAVICONS.stat().st_mtime if FAVICONS.exists() else 0.0
+    if _fav_cache.get("mtime") != mtime:
+        _fav_cache.update(mtime=mtime, icons=_favicons(mtime) if mtime else {})
+    return _fav_cache["icons"].get((domain or "").lower())
 
 
 def _ordinal(n: int) -> str:
@@ -139,14 +165,70 @@ def _ordinal(n: int) -> str:
 
 
 def _tier_bar(row, cls: str = "rbar") -> str:
+    """A stacked tier bar; hovering it (or focusing it) shows every tier's share, zeros included."""
     from html import escape
-    segs = "".join(f"<span style='width:{row[x] * 100:.2f}%;background:{REC_COLORS[x]}' "
-                   f"title='{escape(REC_LABEL[x])}: {row[x] * 100:.1f}%'></span>"
+    segs = "".join(f"<span style='width:{row[x] * 100:.2f}%;background:{REC_COLORS[x]}'></span>"
                    for x in metrics.REC_TIERS if row[x] > 0)
-    return f"<div class='{cls}'>{segs}</div>"
+    items = "".join(f"<span><i style='background:{REC_COLORS[x]}'></i>{escape(REC_LABEL[x])}"
+                    f"<b>{row[x] * 100:.1f}%</b></span>" for x in metrics.REC_TIERS)
+    return (f"<div class='rbw' tabindex='0'><div class='{cls}'>{segs}</div>"
+            f"<div class='rtip' role='tooltip'>{items}</div></div>")
 
 
-def recommendation_card(st, rs: pd.DataFrame, prev: pd.DataFrame | None) -> None:
+def _docs_list(b, cited: pd.DataFrame) -> list[str]:
+    """A brand's docs sites for its "+ docs" tag, most cited first: from the period's citations (metrics.docs_sites),
+    else its docs entries in brands.yaml. A docs host shared by several products shows the brand's own
+    brands.yaml paths on it instead, since only those pages are credited to it."""
+    out = []
+    for r in cited.itertuples():
+        mine = [d for d in b.docs if d.lower().startswith(r.site)]
+        label = ", ".join(mine) if mine else r.site
+        out.append(f"{label} ({r.share * 100:.0f}% of its citations)")
+    return out or list(b.docs)
+
+
+def _docs_panel(brand: str, label: str, sites: list[str], split, docs_only: bool = False) -> str:
+    """The "+ docs" tag: a click opens how the brand is graded in answers that cite its docs vs answers that don't,
+    and how many of its citations are docs pages (metrics.docs_split)."""
+    from html import escape
+    tiers, cites = split if split is not None else (pd.DataFrame(columns=["brand", "docs", "tier", "n"]),
+                                                    pd.DataFrame(columns=["brand", "docs", "other"]))
+    t = tiers[tiers["brand"] == brand]
+    lines = []
+    for flag, name in ((True, "Cites its docs"), (False, "Doesn't cite its docs")):
+        g = t[t["docs"] == flag]
+        n = int(g["n"].sum())
+        if not n:
+            lines.append(f"<div class='rdrow'><span>{name}</span><span class='rdn'>no graded answers</span></div>")
+            continue
+        sh = {x: float(g.loc[g.tier == x, "n"].sum()) / n for x in metrics.REC_TIERS}
+        pos = sum(sh[x] for x in metrics.POSITIVE)
+        segs = "".join(f"<span style='width:{sh[x] * 100:.2f}%;background:{REC_COLORS[x]}' "
+                       f"title='{escape(REC_LABEL[x])} {sh[x] * 100:.1f}%'></span>" for x in metrics.REC_TIERS if sh[x])
+        lines.append(f"<div class='rdrow'><span>{name}</span><span class='rdn'>{n:,} answers</span>"
+                     f"<div class='rbar sm'>{segs}</div>"
+                     + (f"<b class='rdfew' title='Under 30 answers: too few to read much into'>{pos * 100:.0f}%</b></div>"
+                        if n < 30 else f"<b>{pos * 100:.0f}%</b></div>"))
+    c = cites[cites["brand"] == brand]
+    cl = ""
+    if not c.empty:
+        d, o = int(c["docs"].iloc[0]), int(c["other"].iloc[0])
+        cl = f"<p>Citations: <b>{d:,}</b> docs pages · <b>{o:,}</b> other pages ({d / max(d + o, 1) * 100:.0f}% docs)</p>"
+    site_list = "".join(f"<li>{escape(x)}</li>" for x in sites)
+    if site_list:
+        site_list = f"<p>Its docs, cited in this period:</p><ul>{site_list}</ul>"
+    if docs_only:
+        site_list = "<p>Its address above is a docs site: config/brands.yaml has no product page for it.</p>" + site_list
+    return (f"<details class='rdd'><summary class='rdocs'>{escape(label)}</summary><div class='rdpanel'>"
+            f"<div class='rdhead'><b>{escape(brand)}</b>: champion or shortlist rate when it's mentioned</div>"
+            f"{''.join(lines)}{cl}"
+            f"{site_list}"
+            f"<p class='rdnote'>Out of the answers that mention it and were graded. Citing its docs goes with being "
+            f"recommended; it doesn't show which causes which.</p></div></details>")
+
+
+def recommendation_card(st, rs: pd.DataFrame, prev: pd.DataFrame | None, cited_docs: pd.DataFrame | None = None,
+                        docs_split=None) -> None:
     """The Recommendation share card: your share, weighted score, tier breakdown, ranks, and the tracked brands."""
     from html import escape
     if rs.empty:
@@ -172,25 +254,40 @@ def recommendation_card(st, rs: pd.DataFrame, prev: pd.DataFrame | None) -> None
             r_html = (f" <span class='rdelta {'up' if rank < pr else 'down'}'>"
                       f"{'▲' if rank < pr else '▼'} from {_ordinal(pr)}</span>")
     legend = "".join(f"<span><i style='background:{REC_COLORS[x]}'></i>{REC_LABEL[x]}</span>" for x in metrics.REC_TIERS)
-    dom = {b.name: (b.domains[0].split("/")[0] if b.domains else "") for b in config.load().brands}
+    brands = {b.name: b for b in config.load().brands}
     rows = []
     for i, r in rs.iterrows():
         ini = "".join(w[0] for w in re.findall(r"[A-Za-z0-9]+", r["brand"])[:2]).upper()
+        b = brands.get(r["brand"])
+        page, docs = b.page if b and b.page else ("", False)
+        fav = favicon_uri(b.page_host if b else "")
+        cited = (cited_docs[cited_docs["brand"] == r["brand"]] if cited_docs is not None
+                 else pd.DataFrame(columns=["site", "share"]))
+        extra = [d for d in (_docs_list(b, cited) if b else []) if d != page]
+        tag = _docs_panel(r["brand"], "docs" if docs else "+ docs", extra, docs_split, docs) if docs or extra else ""
+        where = f"<span class='rpage' title='{escape(page)}'>{escape(page)}</span>{tag}"
+        logo = (f"<img class='rfav' src='{fav}' alt=''>" if fav else
+                f"<span class='rav' style='background:{AVATAR[i % len(AVATAR)]}'>{escape(ini)}</span>")
         you = " <span class='ryou'>You</span>" if r["own"] else ""
-        est = "" if r["own"] else " title='Estimated: how often it is named × its tier mix where the judge graded it'"
+        is_est = not r["own"] and r["coverage"] < EST_COVERAGE
+        est = (f" title='Estimated: graded in {r.coverage * 100:.0f}% of the answers that name it, so its tier mix "
+               f"comes from those'" if is_est else
+               "" if r["own"] else f" title='Graded in {r.coverage * 100:.0f}% of the answers that name it'")
         rows.append(f"<tr class='{'me' if r['own'] else ''}'><td class='rk'>{i + 1}</td>"
-                    f"<td><div class='rbrand'><span class='rav' style='background:{AVATAR[i % len(AVATAR)]}'>{escape(ini)}</span>"
-                    f"<div><b>{escape(r['brand'])}</b>{you}<small>{escape(dom.get(r['brand'], ''))}</small></div></div></td>"
+                    f"<td><div class='rbrand'>{logo}"
+                    f"<div><b>{escape(r['brand'])}</b>{you}<small>{where}</small></div></div></td>"
                     f"<td class='rb'>{_tier_bar(r, 'rbar sm')}</td>"
                     f"<td class='rw'>{'–' if pd.isna(r['weighted']) else f'{r.weighted * 100:.1f}'}</td>"
-                    f"<td class='rv'{est}>{r['rec_share'] * 100:.1f}%{'' if r['own'] else '<sup>est.</sup>'}</td></tr>")
+                    f"<td class='rv'{est}>{r['rec_share'] * 100:.1f}%{'<sup>est.</sup>' if is_est else ''}</td></tr>")
     tip = ("Recommendation share: the share of answers where ChatGPT recommends you, as the pick (championed) or one "
            "of a few options (shortlisted). Answers that don't name you count against it. It's a rate per brand, so "
            "the brands don't add up to 100%. Only days the judge has scored are counted.")
     wtip = ("Weighted score, 0 to 100: championed counts 1, shortlisted 0.5, everything else 0, so being the pick counts "
             "double being one of a few options. Averaged per topic, then over topics weighted by their monthly AI "
-            "searches (AI TAM); topics without demand are left out. 100 = championed in every answer. Competitors' "
-            "scores are estimated, as in the table.")
+            "searches (AI TAM); topics without demand are left out. 100 = championed in every answer.")
+    graded = ("The judge grades competitors in every answer that names one." if
+              config.load()["judge"].get("competitors_everywhere", False) else
+              "The judge grades competitors only in answers that name you (judge.competitors_everywhere is off).")
     st.markdown(f"""<div class='rwrap'><div class='rcard'>
 <div class='rhead'><b>Recommendation share</b><span class='rq' tabindex='0'>?<span class='tip'>{escape(tip)}</span></span></div>
 <div class='rsub'>Share of ChatGPT's answers that recommend you (championed or shortlisted), across the tracked prompts</div>
@@ -202,15 +299,15 @@ def recommendation_card(st, rs: pd.DataFrame, prev: pd.DataFrame | None) -> None
   <div class='rright'><div class='rlab'>Competitor ranking</div>
     <div class='rrank'>{_ordinal(rank)}{r_html}</div><div class='rsmall'>by recommendation share, of {len(rs)} tracked brands</div>
     {f"<div class='rrank2'>{_ordinal(wrank)}</div><div class='rsmall'>by weighted score</div>" if wrank else ""}
-    <div class='rlink'>More on the 🥊 Competitors page</div></div>
+    <a class='rlink' href='?page=competitors' target='_self'>More on the Competitors page →</a></div>
   <div class='rmid'><div class='rlab'>Mention tier breakdown</div>{_tier_bar(me)}<div class='rleg'>{legend}</div>
-    <div class='rlink'>More on the 🪜 Tier ladder page</div></div>
+    <a class='rlink' href='?page=tier-ladder' target='_self'>More on the Tier ladder page →</a></div>
 </div></div>
 <div class='rcard rlist'>
-<div class='rhead'><b>Tracked brands by recommendation share</b></div>
-<div class='rsub'>All {len(rs)} brands, best first; scroll for more. Yours is exact; competitors are only graded in answers that name
-you, so theirs are estimated: how often each is named × its tier mix where the judge graded it
-(brands graded fewer than 30 times are left out). Weighted = the weighted score, 0 to 100.</div>
+<details class='rmore'><summary class='rhead'><b>Tracked brands by recommendation share</b><span class='rplus' title='How these numbers are made'></span></summary>
+<div class='rsub'>All {len(rs)} brands, best first; scroll for more. A brand's numbers are how often it is named × its tier
+mix in the answers the judge graded. {graded} Where it graded a brand in fewer than
+{EST_COVERAGE * 100:.0f}% of the answers naming it (it grades at most {config.load()['judge']['max_competitors']} competitors per answer), its numbers are marked est. Brands graded fewer than 30 times are left out. Weighted = the weighted score, 0 to 100.</div></details>
 <div class='rscroll'><table class='rtable'><thead><tr><th></th><th>Brand</th><th>Mention tier breakdown</th><th>Weighted</th><th>Rec. share</th></tr></thead>
 <tbody>{''.join(rows)}</tbody></table></div></div></div>""", unsafe_allow_html=True)
 
@@ -231,7 +328,8 @@ def overview(st, con, F: dict, PREV: dict | None, grain: str, kpi_row, layered) 
     tt, _ = tam.table(con, F)
     demand = dict(zip(tt["topic"], tt["demand"])) if not tt.empty else None
     recommendation_card(st, metrics.recommendation_share(con, F, demand),
-                        metrics.recommendation_share(con, PREV, demand) if PREV else None)
+                        metrics.recommendation_share(con, PREV, demand) if PREV else None, metrics.docs_sites(con, F),
+                        metrics.docs_split(con, F))
     kpi_row([
         dict(label="Negative share", value=_pct(k["negative_share"]), delta=_d(k["negative_share"], kp["negative_share"]),
              inverse=True,
@@ -267,7 +365,7 @@ def overview(st, con, F: dict, PREV: dict | None, grain: str, kpi_row, layered) 
         cols[0].markdown("**① Mentioned: positive vs negative share**")
         cols[0].altair_chart(layered(alt.Chart(m).mark_line(strokeWidth=2, point=alt.OverlayMarkDef(size=30)).encode(
             x=x, y=alt.Y("v:Q", title=None, axis=alt.Axis(format="%"), scale=alt.Scale(zero=True)),
-            color=alt.Color("Share:N", scale=alt.Scale(domain=dom, range=[BLUE, RED]),
+            color=alt.Color("Share:N", scale=alt.Scale(domain=dom, range=[OWN_COLOR, BAD]),
                             legend=alt.Legend(orient="top", title=None)),
             tooltip=[tip_d, "Share:N", alt.Tooltip("v:Q", title="Share", format=".1%"), alt.Tooltip("answers:Q", title="Answers")]
         ).properties(height=210)), use_container_width=True)
@@ -282,7 +380,7 @@ def overview(st, con, F: dict, PREV: dict | None, grain: str, kpi_row, layered) 
         cols[1].altair_chart(layered(alt.Chart(acc).mark_bar(stroke="white", strokeWidth=0.5).encode(
             x=x, y=alt.Y("n:Q", stack="normalize", title=None, axis=alt.Axis(format="%")),
             color=alt.Color("Verdict:N", sort=[v.capitalize() for v in vd],
-                            scale=alt.Scale(domain=[v.capitalize() for v in vd], range=[AQUA, "#d9d9d9", YELLOW, RED]),
+                            scale=alt.Scale(domain=[v.capitalize() for v in vd], range=[GOOD, REC_COLORS["not_mentioned"], WARN, BAD]),
                             legend=alt.Legend(orient="top", title=None, columns=2, symbolSize=60)),
             order=alt.Order("o:Q"),
             tooltip=[tip_d, "Verdict:N", alt.Tooltip("n:Q", title="Claims"), alt.Tooltip("share:Q", title="Share", format=".1%")]
@@ -297,7 +395,7 @@ def overview(st, con, F: dict, PREV: dict | None, grain: str, kpi_row, layered) 
             y=alt.Y("visible:Q", title="Visibility", axis=alt.Axis(format="%"), scale=alt.Scale(zero=False)),
             tooltip=[tip_d, alt.Tooltip("visible:Q", title="Visibility", format=".1%"), alt.Tooltip("answers:Q", title="Answers")]
         ).properties(height=150)
-        pos = alt.Chart(ps.dropna(subset=["avg_position"])).mark_bar(color="#b8aef0", cornerRadiusEnd=2).encode(
+        pos = alt.Chart(ps.dropna(subset=["avg_position"])).mark_bar(color="#d6b7f5", cornerRadiusEnd=0).encode(
             x=x, y=alt.Y("avg_position:Q", title="Avg. position", scale=alt.Scale(zero=True)),
             tooltip=[tip_d, alt.Tooltip("avg_position:Q", title="Avg. position (1 = first)", format=".2f")]
         ).properties(height=110)
@@ -391,7 +489,7 @@ def overview(st, con, F: dict, PREV: dict | None, grain: str, kpi_row, layered) 
             y=alt.Y("topic:N", sort=top["topic"].tolist(), title=None, axis=alt.Axis(labelLimit=280)),
             x=alt.X("v:Q", title="Monthly AI searches", stack=True),
             color=alt.Color("part:N", sort=order, title=None, legend=alt.Legend(orient="top"),
-                            scale=alt.Scale(domain=order, range=["#1757ac", "#b6d5f8", "#dc3c3d", "#d9d9d9"])),
+                            scale=alt.Scale(domain=order, range=[REC_COLORS[x] for x in ("championed", "neutral", "discouraged", "not_mentioned")])),
             order=alt.Order("rank:Q"),
             tooltip=["topic", "part", alt.Tooltip("v:Q", format=",.0f", title="Monthly AI searches")]
         ).transform_calculate(rank=f"indexof({order}, datum.part)").properties(height=260), use_container_width=True)
@@ -428,7 +526,7 @@ def overview(st, con, F: dict, PREV: dict | None, grain: str, kpi_row, layered) 
         st.altair_chart(alt.Chart(gp).mark_rect(stroke="white", strokeWidth=2).encode(
             x=alt.X("Goal:N", title=None, axis=alt.Axis(labelAngle=0, labelLimit=140)),
             y=alt.Y("Persona:N", title=None, axis=alt.Axis(labelLimit=220)),
-            color=alt.Color("prompts:Q", scale=alt.Scale(scheme="blues"), legend=None),
+            color=alt.Color("prompts:Q", scale=alt.Scale(range=theme.SEQUENTIAL), legend=None),
             tooltip=["Goal", "Persona", "prompts"]).properties(height=230)
             + alt.Chart(gp).mark_text(fontSize=12).encode(x="Goal:N", y="Persona:N", text="prompts:Q",
                                                           color=alt.condition(alt.datum.prompts > 60, alt.value("white"),
@@ -445,7 +543,7 @@ def overview(st, con, F: dict, PREV: dict | None, grain: str, kpi_row, layered) 
             mx = max(cov["demand_share"].max(), cov["prompt_share"].max())
             line = alt.Chart(pd.DataFrame({"x": [0, mx], "y": [0, mx]})).mark_line(color=GREY, strokeDash=[4, 4]).encode(
                 x="x:Q", y="y:Q")
-            pts = alt.Chart(cov).mark_circle(size=80, color=BLUE, opacity=0.8, stroke="white", strokeWidth=2).encode(
+            pts = alt.Chart(cov).mark_circle(size=80, color=OWN_COLOR, opacity=0.8, stroke="white", strokeWidth=2).encode(
                 x=alt.X("prompt_share:Q", title="Share of prompts", axis=alt.Axis(format="%")),
                 y=alt.Y("demand_share:Q", title="Share of AI demand", axis=alt.Axis(format="%")),
                 tooltip=["topic", alt.Tooltip("prompts:Q", format=".0f"), alt.Tooltip("demand:Q", format=",.0f"),
@@ -468,7 +566,7 @@ def overview(st, con, F: dict, PREV: dict | None, grain: str, kpi_row, layered) 
     a1, a2 = st.columns([2, 3])
     with a1:
         st.markdown("**Actions by type** (latest answer per prompt and market)")
-        st.altair_chart(alt.Chart(ac).mark_bar(color=BLUE, cornerRadiusEnd=4).encode(
+        st.altair_chart(alt.Chart(ac).mark_bar(color=OWN_COLOR, cornerRadiusEnd=0).encode(
             x=alt.X("prompts:Q", title=None), y=alt.Y("action:N", sort="-x", title=None),
             tooltip=["action", "prompts", "priority"]).properties(height=260), use_container_width=True)
     with a2:
@@ -513,10 +611,10 @@ def ga4_tab(st, con, F: dict, kpi_row) -> None:
     ])
     c1, c2 = st.columns(2)
     mm = m[m["ai_sessions"] > 0]
-    for col, field, title, color in [(c1, "ai_sessions", "AI Assistant sessions per month", BLUE),
-                                     (c2, "ai_key_events", "AI key events per month", AQUA)]:
+    for col, field, title, color in [(c1, "ai_sessions", "AI Assistant sessions per month", OWN_COLOR),
+                                     (c2, "ai_key_events", "AI key events per month", GOOD)]:
         col.markdown(f"**{title}**")
-        col.altair_chart(alt.Chart(mm).mark_bar(color=color, cornerRadiusEnd=4).encode(
+        col.altair_chart(alt.Chart(mm).mark_bar(color=color, cornerRadiusEnd=0).encode(
             x=alt.X("month:N", title=None, sort=mm["month"].tolist(), axis=alt.Axis(labelAngle=0)),
             y=alt.Y(f"{field}:Q", title=None),
             opacity=alt.condition(alt.datum.partial, alt.value(0.45), alt.value(1)),
@@ -528,7 +626,7 @@ def ga4_tab(st, con, F: dict, kpi_row) -> None:
     src = src[src["sessions"] > 0]
     with c3:
         st.markdown(f"**By AI assistant** · {g['sources']['period']}")
-        st.altair_chart(alt.Chart(src).mark_bar(color=BLUE, cornerRadiusEnd=4).encode(
+        st.altair_chart(alt.Chart(src).mark_bar(color=OWN_COLOR, cornerRadiusEnd=0).encode(
             x=alt.X("sessions:Q", title="Sessions"), y=alt.Y("source:N", sort="-x", title=None),
             tooltip=["source", "sessions", "engaged_sessions", "key_events"]).properties(height=180),
             use_container_width=True)
@@ -604,7 +702,7 @@ def agent_tab(st) -> None:
         st.altair_chart(alt.Chart(h).mark_rect(stroke="white", strokeWidth=2).encode(
             x=alt.X("checked:N", title=None), y=alt.Y("layer:N", title=None),
             color=alt.Color("status:N", scale=alt.Scale(domain=["pass", "partial", "fail"],
-                                                        range=[GREEN, YELLOW, RED]), legend=alt.Legend(orient="top")),
+                                                        range=[GOOD, WARN, BAD]), legend=alt.Legend(orient="top")),
             tooltip=["checked", "layer", "status"]).properties(height=220), use_container_width=True)
     pages = pd.DataFrame(r["pages"])
     pages["schema"] = pages["schema"].map(lambda x: ", ".join(t for t in x if t not in ("ListItem",)))
@@ -726,7 +824,7 @@ def positioning_trend(st, con, F: dict) -> None:
                            cost=x.get("cost_usd", 0), score=x["report"].get("alignment_score")) for x in audits])
     a["when"] = pd.to_datetime(a["created"])
     if len(a) > 1:
-        st.altair_chart(alt.Chart(a).mark_line(point=alt.OverlayMarkDef(size=60), color=BLUE, strokeWidth=2).encode(
+        st.altair_chart(alt.Chart(a).mark_line(point=alt.OverlayMarkDef(size=60), color=OWN_COLOR, strokeWidth=2).encode(
             x=alt.X("when:T", title=None), y=alt.Y("score:Q", title="Alignment score", scale=alt.Scale(domain=[0, 100])),
             tooltip=["created", "period", "score"]).properties(height=200), use_container_width=True)
     st.dataframe(a.drop(columns="when"), hide_index=True, use_container_width=True, column_config={
@@ -741,7 +839,7 @@ def positioning_trend(st, con, F: dict) -> None:
             x=alt.X("created:N", title=None, axis=alt.Axis(labelAngle=0)),
             y=alt.Y("pillar:N", title=None, axis=alt.Axis(labelLimit=300)),
             color=alt.Color("status:N", scale=alt.Scale(domain=["aligned", "partial", "gap", "unwanted"],
-                                                        range=[GREEN, YELLOW, RED, ORANGE]),
+                                                        range=[GOOD, WARN, BAD, ORANGE]),
                             legend=alt.Legend(orient="top", title=None)),
             tooltip=["created", "pillar", "status"]).properties(height=max(160, 28 * ps["pillar"].nunique())),
             use_container_width=True)

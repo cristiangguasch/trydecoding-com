@@ -25,6 +25,11 @@ def analyze(since: str | None = None, source: str | None = None, use_judge: bool
     # Competitor-sentiment prompts ("Is Profound accurate?"): judged whether or not the answer names you,
     # grading the competitor the prompt asks about.
     subject = dict(pt.dropna(subset=["competitor_of"])[["prompt_id", "competitor_of"]].itertuples(index=False))
+    # judge.competitors_everywhere: also judge answers that don't name you but name a competitor, so competitor tiers
+    # come from every answer, not only the ones that name you (recommendation share without estimates).
+    # Competitors are found in each source's own mentions plus run_names.brands (brands.yaml names matched in the
+    # text): imported Profound mentions use Profound's brand list, which can leave out brands you track.
+    everywhere = bool(s["judge"].get("competitors_everywhere", False))
     where, args = ["1=1"], []
     if since:
         where.append("r.run_date >= ?"); args.append(since)
@@ -43,13 +48,17 @@ def analyze(since: str | None = None, source: str | None = None, use_judge: bool
         cond = "a.run_id IS NULL"
         if judge_on:
             cond += (" OR (r.run_date >= ? AND ((r.mentioned AND j.run_id IS NULL) OR"
-                     " (r.prompt_id IN (SELECT unnest(?)) AND (j.run_id IS NULL OR j.model = 'rule'))))")
-            args += [judge_since, list(subject)]
+                     " (r.prompt_id IN (SELECT unnest(?)) AND (j.run_id IS NULL OR j.model = 'rule'))"
+                     + (" OR (NOT r.mentioned AND list_has_any(list_concat(r.mentions, coalesce(n.brands, []::VARCHAR[])), ?)"
+                        " AND (j.run_id IS NULL OR j.model = 'rule'))"
+                        if everywhere else "") + "))")
+            args += [judge_since, list(subject)] + ([sorted(comp)] if everywhere else [])
         where.append(f"({cond})")
     sql = f"""
         SELECT r.run_id, r.run_date, r.prompt_id, r.region, r.prompt, r.response, r.mentioned, r.position,
-               r.mentions, r.fanout
+               r.mentions, r.fanout, coalesce(n.brands, []::VARCHAR[]) AS names
         FROM runs r
+        LEFT JOIN run_names n ON n.run_id = r.run_id
         LEFT JOIN actions a ON a.run_id = r.run_id
         LEFT JOIN judgments j ON j.run_id = r.run_id AND j.brand = '{own.replace("'", "''")}'
         WHERE {' AND '.join(where)}
@@ -79,14 +88,22 @@ def analyze(since: str | None = None, source: str | None = None, use_judge: bool
     def _date(x):
         return x.date() if hasattr(x, "date") else x
 
+    def _tracked(r) -> list[str]:
+        """Brands named in the answer: the source's own mentions, then brands.yaml names found in the text."""
+        return list(dict.fromkeys((list(r.mentions) if r.mentions is not None else [])
+                                  + (list(r.names) if r.names is not None else [])))
+
     def _grade(r) -> list[str]:
         """Competitors to grade: the one a competitor-sentiment prompt asks about first, then others named."""
-        named = [m for m in (list(r.mentions) if r.mentions is not None else []) if m in comp]
+        named = [m for m in _tracked(r) if m in comp]
         first = [subject[r.prompt_id]] if r.prompt_id in subject else []
         return list(dict.fromkeys(first + named))[: max(s["judge"]["max_competitors"], len(first))]
 
+    def _names_comp(r) -> bool:
+        return everywhere and any(m in comp for m in _tracked(r))
+
     need = [r for r in runs.itertuples(index=False)
-            if judge_on and (r.mentioned or r.prompt_id in subject) and r.response
+            if judge_on and (r.mentioned or r.prompt_id in subject or _names_comp(r)) and r.response
             and _date(r.run_date) >= judge_since and (rescore or r.run_id not in judged_before)]
     if limit_judged is not None:
         need = need[:limit_judged]
@@ -113,6 +130,11 @@ def analyze(since: str | None = None, source: str | None = None, use_judge: bool
                     continue
                 judged += 1
                 spent += out.get("_cost") or 0
+                if not r.mentioned and r.prompt_id not in subject:
+                    # Judged for its competitors only: the brand matcher found no name of yours, so your tier stays
+                    # not_mentioned (as for visibility) and no claims about you are kept.
+                    out["own"] = dict(tier="not_mentioned", quote="", reason="Brand absent")
+                    out["claims"] = []
                 results[r.run_id] = out
                 j_rows.append(dict(run_id=r.run_id, brand=own, tier=out["own"]["tier"], quote=out["own"]["quote"],
                                    reason=out["own"]["reason"], model=model, cost=out.get("_cost")))

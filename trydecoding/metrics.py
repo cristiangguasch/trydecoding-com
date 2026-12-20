@@ -114,6 +114,8 @@ REC_TIERS = ["championed", "shortlisted", "neutral", "mixed", "discouraged", "no
 # Weighted score: being THE pick counts double being one of a few options; neutral, mixed, discouraged and not
 # mentioned count nothing (a warning is not a win).
 REC_WEIGHTS = {"championed": 1.0, "shortlisted": 0.5}
+# A competitor graded in fewer than this share of the answers that name it is shown as an estimate ("est.").
+EST_COVERAGE = 0.9
 
 
 def recommendation_share(con, f: dict, demand: dict | None = None, min_judged: int = 30,
@@ -122,15 +124,17 @@ def recommendation_share(con, f: dict, demand: dict | None = None, min_judged: i
     plus a weighted score.
 
     Only days the judge has scored count, as in kpis(). Yours is exact: every answer has a tier, not-mentioned included.
-    The judge grades competitors only in answers that name you, so theirs is an estimate: how often the brand is
-    named (from every answer) x its tier mix in the answers where it was graded. Brands graded fewer than
+    A competitor's is how often it is named (from every answer) x its tier mix in the answers where the judge graded
+    it. With judge.competitors_everywhere the judge grades competitors in every answer, so that is a measurement;
+    before it (or for brands past the per-answer cap) only answers naming you were graded, so it is an estimate.
+    `coverage` = graded answers / answers naming the brand, to tell the two apart. Brands graded fewer than
     `min_judged` times are left out.
 
     weighted: per topic, the average of REC_WEIGHTS over its answers, then averaged over topics weighted by
     `demand` (topic -> monthly AI searches, from the AI TAM); topics without demand are left out. Without demand,
     every answer counts the same. A competitor's per-topic tier mix falls back to its overall mix where it was graded
     fewer than `min_topic_judged` times in that topic.
-    Columns: brand, own, judged, one share per tier, rec_share, weighted; best rec_share first.
+    Columns: brand, own, judged, coverage, one share per tier, rec_share, weighted; best rec_share first.
     """
     cfg = config.load()
     own, comp = cfg.own_brand, cfg.competitors
@@ -151,8 +155,11 @@ def recommendation_share(con, f: dict, demand: dict | None = None, min_judged: i
     mine = mine[mine.tier != "unscored"]
     # Competitors: answers per topic, how often each is named per topic, and its graded tier mix per topic.
     answers = dict(con.execute(f"SELECT r.topic, count(*) FROM runs r WHERE {w} GROUP BY 1", a).fetchall())
-    named = con.execute(f"""SELECT topic, b AS brand, count(*) AS n FROM (SELECT r.topic, unnest(list_distinct(r.mentions)) b
-                            FROM runs r WHERE {w}) GROUP BY 1, 2""", a).fetchdf()
+    # Named: the source's own mentions plus brands.yaml names found in the text (run_names.brands), since Profound's
+    # mentions only list Profound's tracked brands.
+    named = con.execute(f"""SELECT topic, b AS brand, count(*) AS n FROM (
+                              SELECT r.topic, unnest(list_distinct(list_concat(r.mentions, coalesce(n.brands, []::VARCHAR[])))) b
+                              FROM runs r LEFT JOIN run_names n USING (run_id) WHERE {w}) GROUP BY 1, 2""", a).fetchdf()
     mix = con.execute(f"""SELECT r.topic, j.brand, j.tier, count(*) AS n FROM judgments j JOIN runs r USING (run_id)
                           WHERE {w} AND j.model <> 'rule' AND j.brand <> ? AND j.tier <> 'not_mentioned'
                           GROUP BY 1, 2, 3""", [*a, own]).fetchdf()
@@ -173,7 +180,7 @@ def recommendation_share(con, f: dict, demand: dict | None = None, min_judged: i
     for tp, g in mine.groupby("topic"):
         k = g["n"].sum()
         per_topic[tp] = _strength({x: g.loc[g.tier == x, "n"].sum() / k for x in REC_TIERS})
-    rows = [dict(brand=own, own=True, judged=int(tot), weighted=_weighted(per_topic),
+    rows = [dict(brand=own, own=True, judged=int(tot), coverage=1.0, weighted=_weighted(per_topic),
                  **{x: float(mine.loc[mine.tier == x, "n"].sum()) / tot for x in REC_TIERS})]
     for b in comp:
         m = mix[mix.brand == b]
@@ -190,7 +197,8 @@ def recommendation_share(con, f: dict, demand: dict | None = None, min_judged: i
             mx = ({x: float(mt.loc[mt.tier == x, "n"].sum()) / kt for x in REC_TIERS[:-1]}
                   if kt >= min_topic_judged else overall)
             per_topic[tp] = float(nb.get(tp, 0)) / answers[tp] * _strength(mx)
-        rows.append(dict(brand=b, own=False, judged=k, not_mentioned=1 - vis, weighted=_weighted(per_topic),
+        rows.append(dict(brand=b, own=False, judged=k, coverage=min(1.0, k / nb.sum()) if nb.sum() else 0.0,
+                         not_mentioned=1 - vis, weighted=_weighted(per_topic),
                          **{x: vis * overall[x] for x in REC_TIERS[:-1]}))
     out = pd.DataFrame(rows)
     out["rec_share"] = out["championed"] + out["shortlisted"]
@@ -218,6 +226,55 @@ def citation_domains(con, f: dict, top: int = 25) -> pd.DataFrame:
                count(DISTINCT r.prompt_id) AS prompts, avg(c.rank) AS avg_rank
         FROM citations c JOIN runs r USING (run_id) WHERE {w}
         GROUP BY 1 ORDER BY citations DESC LIMIT {int(top)}""", a).fetchdf()
+
+
+# A cited page's docs site, or NULL: a docs host (docs.aws.amazon.com, learn.microsoft.com) or a host plus its docs
+# folder (example.com/docs, dev.example.com/doc), locale segments dropped. Same docs test as the citation tags.
+# Needs columns host (lower-case, no www.) and path (lower-case).
+_DOCS_SITE = r"""CASE WHEN regexp_matches(host, '^(docs?|documentation|developers?)\.') OR host = 'learn.microsoft.com'
+                     THEN host
+                     WHEN regexp_matches(path, '(^|/)(docs?|documentation|manual)(/|$)')
+                     THEN host || regexp_replace(regexp_extract(path, '^(.*?/(docs?|documentation|manual))(/|$)', 1),
+                                                 '/[a-z]{2}-[a-z]{2}(/|$)', '\1', 'g') END"""
+
+
+def _brand_cites(w: str) -> str:
+    """SQL: the period's brand citations with run_id, brand and site (its docs site, else NULL)."""
+    return f"""SELECT run_id, brand, {_DOCS_SITE} AS site FROM (
+                 SELECT c.run_id, c.brand, regexp_replace(lower(c.domain), '^www\\.', '') AS host,
+                        lower(coalesce(regexp_extract(c.url, '^https?://[^/]+(/[^?#]*)', 1), '')) AS path
+                 FROM citations c JOIN runs r USING (run_id) WHERE {w} AND c.brand IS NOT NULL)"""
+
+
+def docs_sites(con, f: dict, min_n: int = 5, min_share: float = 0.01) -> pd.DataFrame:
+    """Each brand's cited documentation sites (see _DOCS_SITE): brand, site, citations, share of that brand's
+    citations. Sites under `min_n` citations or `min_share` of the brand's are left out."""
+    w, a = _filters(f)
+    return con.execute(f"""
+        WITH s AS (SELECT *, count(*) OVER (PARTITION BY brand) AS total FROM ({_brand_cites(w)}))
+        SELECT brand, site, count(*) AS citations, count(*) / any_value(total) AS share
+        FROM s WHERE site IS NOT NULL GROUP BY brand, site
+        HAVING count(*) >= {int(min_n)} AND count(*) / any_value(total) >= {float(min_share)}
+        ORDER BY brand, citations DESC""", a).fetchdf()
+
+
+def docs_split(con, f: dict) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """How each brand is graded when the answer cites its docs vs when it doesn't.
+
+    tiers: brand, docs (the answer cites one of the brand's docs pages), tier, n: the judge's graded tiers for the
+    brand, in answers that mention it (not_mentioned and rule-based grades left out).
+    cites: brand, docs, other: the period's citations of the brand's docs pages vs its other pages."""
+    w, a = _filters(f)
+    bc = _brand_cites(w)
+    tiers = con.execute(f"""
+        WITH d AS (SELECT DISTINCT run_id, brand FROM ({bc}) WHERE site IS NOT NULL)
+        SELECT j.brand, d.run_id IS NOT NULL AS docs, j.tier, count(*) AS n
+        FROM judgments j JOIN runs r USING (run_id) LEFT JOIN d ON d.run_id = j.run_id AND d.brand = j.brand
+        WHERE {w} AND j.model <> 'rule' AND j.tier NOT IN ('not_mentioned', 'unscored')
+        GROUP BY 1, 2, 3""", [*a, *a]).fetchdf()
+    cites = con.execute(f"""SELECT brand, count(site) AS docs, count(*) - count(site) AS other FROM ({bc})
+                            GROUP BY 1""", a).fetchdf()
+    return tiers, cites
 
 
 def citation_kinds(con, f: dict) -> pd.DataFrame:

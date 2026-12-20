@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="dashboard/brand/logo-white.svg">
+  <img src="dashboard/brand/logo.svg" alt="Decoding" width="228">
+</picture>
+
 # Decoding AI Visibility tracking & optimization
 
 **Open-source AI visibility tracking and optimization.** [trydecoding.com](https://trydecoding.com)
@@ -28,7 +33,7 @@ If you already use Profound, you can bring your history with you (see
 | Avg. position | Your rank among brands named (1 = first) | Order in which brands first appear in the answer |
 | Citation share | Citations to `own_domains` / all citations | Sources DataForSEO returns with each answer |
 | Mentioned / position | Per answer | Same matching as above, per answer |
-| Recommendation tier | Championed › Shortlisted › Neutral › Mixed › Discouraged › Not mentioned, with a quote, for you and up to 5 competitors | Claude judge (Claude Code CLI, or Ollama) |
+| Recommendation tier | Championed › Shortlisted › Neutral › Mixed › Discouraged › Not mentioned, with a quote, for you and up to 15 competitors | Claude judge (Claude Code CLI, or Ollama) |
 | Accuracy | Each claim about you, checked against `config/facts.yaml` | Claude judge |
 | Citations | Domain, URL, rank, kind (own, competitor, docs, listicle/comparison, review, community, news, video) | DataForSEO sources, tagged with `brands.yaml` domains |
 | Fan-out queries | Searches ChatGPT ran to build the answer | DataForSEO |
@@ -43,7 +48,8 @@ uv run trydecoding check-api          # free call: checks credentials and that t
 ```
 
 The judge (tier and accuracy) runs `claude -p --model claude-haiku-5-5` headless, with no tools and with
-structured JSON output, using your Claude Code sign-in. Only answers that name you are sent. Measured cost is about $0.0022 per answer at
+structured JSON output, using your Claude Code sign-in. Only answers that name you are sent, unless
+you turn on `judge.competitors_everywhere` to also score answers that only name competitors. Measured cost is about $0.0022 per answer at
 list price (on a Claude subscription seat it uses plan usage instead). Haiku agreed with Opus on 23 of 24 test
 answers. `judge.concurrency` sets how many run at once; `judge.daily_budget_usd` caps each run (0 = no cap).
 To switch to a local open-source model, set `judge.provider: ollama`.
@@ -116,6 +122,8 @@ Profound history ends and Decoding's begins. Keep the export file out of git (`.
   `ahrefs.com/brand-radar` credits the more specific brand). After editing, run `uv run trydecoding reclassify`
   (re-tags stored citations in about 1 s) and `uv run trydecoding analyze --rescore --no-judge` (refreshes actions). If you
   changed aliases, also run `uv run trydecoding reparse` for the DataForSEO rows.
+  After adding brands, `uv run python scripts/fetch_favicons.py` downloads their icons (from Google's favicon service)
+  for the Overview's brand table; without them it shows initials.
 - `facts.yaml`: the ground truth for accuracy checks. **Have product marketing review it.**
 
 Raw DataForSEO responses are kept in `data/raw/<date>/<task>.json.gz`, so you can re-score them without paying again.

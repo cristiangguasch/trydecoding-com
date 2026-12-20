@@ -42,7 +42,8 @@ pricing_usd_per_task:         # https://dataforseo.com/pricing/ai-optimization/l
   priority: 0.0024
   live: 0.004
 
-# Judge for recommendation tier and accuracy (only answers that name you are sent to it).
+# Judge for recommendation tier and accuracy. Answers that name you are sent to it, and with
+# competitors_everywhere also answers that only name competitors (graded for those competitors).
 # claude_code: Claude Opus 5.5 through your local Claude Code CLI (`claude -p`), using your Claude Code sign-in.
 # ollama:      an open-source model served by Ollama (https://ollama.com).
 # Without a judge, mentions, position, citations, fan-out and Profound metrics still work;
@@ -54,7 +55,9 @@ judge:
   effort: "low"               # low | medium | high
   concurrency: 30             # parallel claude processes (more = faster, until Claude Code rate limits)
   daily_budget_usd: 0         # 0 = no cap. Otherwise each analyze run stops judging at this spend (list price)
-  max_competitors: 5          # competitor tiers scored per answer
+  max_competitors: 15         # competitor tiers scored per answer (higher = fewer estimates)
+  competitors_everywhere: false # true = also judge answers that only name competitors: measures their tiers instead
+                              # of estimating them, but costs more (one judge call per extra answer)
   timeout_seconds: 300
   # ollama settings (provider: "ollama")
   url: "http://localhost:11434"

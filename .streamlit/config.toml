@@ -4,3 +4,38 @@ toolbarMode = "minimal"
 
 [browser]
 gatherUsageStats = false
+
+[server]
+# Serves the fonts in dashboard/static/.
+enableStaticServing = true
+
+# Decoding's brand. Charts and custom cards take their colours from dashboard/theme.py.
+[theme]
+base = "light"
+primaryColor = "#000000"
+backgroundColor = "#ffffff"
+secondaryBackgroundColor = "#f1f5f0"
+textColor = "#000000"
+linkColor = "#007a2b"
+borderColor = "#dbe3d9"
+baseRadius = "none"
+font = "Geist, Helvetica Neue, Arial, sans-serif"
+codeFont = "Source Code, ui-monospace, monospace"
+headingFontWeights = [450, 450, 450, 500, 500, 500]
+dataframeHeaderBackgroundColor = "#f1f5f0"
+dataframeBorderColor = "#dbe3d9"
+chartCategoricalColors = ["#009735", "#a159e8", "#d5500b", "#3d9cf0", "#7d8f2a", "#0065ad", "#f0960f", "#ac0eb2"]
+
+[[theme.fontFaces]]
+family = "Geist"
+url = "app/static/geist.woff2"
+weight = "100 900"
+
+[[theme.fontFaces]]
+family = "Source Code"
+url = "app/static/source-code.woff2"
+weight = "200 900"
+
+[theme.sidebar]
+backgroundColor = "#f1f5f0"
+secondaryBackgroundColor = "#ffffff"

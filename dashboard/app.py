@@ -12,7 +12,9 @@ import streamlit as st
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from trydecoding import db  # noqa: E402
 
-st.set_page_config(page_title="AI Search Tracking", layout="wide")
+BRAND = Path(__file__).resolve().parent / "brand"
+st.set_page_config(page_title="Decoding", page_icon=str(BRAND / "mark.png"), layout="wide")
+st.logo(str(BRAND / "logo.svg"), size="large", icon_image=str(BRAND / "mark.svg"))
 try:
     con = db.connect(read_only=True)
 except Exception as e:  # noqa: BLE001

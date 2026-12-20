@@ -1,4 +1,4 @@
-"""🗣 LLM Mentions and 🔑 AI Keywords tabs (DataForSEO AI Optimization extras).
+"""LLM Mentions and AI Keywords tabs (DataForSEO AI Optimization extras).
 
 Both read their own tables (written by `trydecoding mentions` / `trydecoding ai-keywords`), so the period / market / topic
 filters don't apply to them.
@@ -14,8 +14,9 @@ import altair as alt
 import pandas as pd
 
 from trydecoding import ai_data, categories, config, extract
+import theme  # noqa: E402
 
-BLUE, GREY = "#257de0", "#9c9c9c"
+OWN_COLOR, GREY = theme.OWN, theme.GREY
 
 
 def _has(con, table: str) -> bool:
@@ -38,9 +39,9 @@ def _own_names() -> set[str]:
     return {a.lower() for a in own.aliases + [own.name]}
 
 
-# ---------------- 🗣 LLM Mentions ----------------
+# ---------------- LLM Mentions ----------------
 def mentions(st, con) -> None:
-    t1, t2 = st.tabs(["📂 Category terms", "🔍 Searches"])
+    t1, t2 = st.tabs(["Category terms", "Searches"])
     with t1:
         category_terms(st, con)
     with t2:
@@ -108,7 +109,7 @@ def category_terms(st, con) -> None:
                                                                orient="top")),
         y=alt.Y("term:N", sort=order_t, title=None, axis=alt.Axis(labelOverlap=False, labelLimit=220)))
     st.altair_chart((base.mark_rect(stroke="white", strokeWidth=2).encode(
-        color=alt.Color("share:Q", scale=alt.Scale(scheme="blues", domain=[0, 1]), legend=alt.Legend(format="%", title="Share")),
+        color=alt.Color("share:Q", scale=alt.Scale(range=theme.SEQUENTIAL, domain=[0, 1]), legend=alt.Legend(format="%", title="Share")),
         tooltip=["term", "brand", "who", alt.Tooltip("share:Q", format=".0%"), alt.Tooltip("named:Q", title="answers"),
                  alt.Tooltip("answers:Q", title="of"), alt.Tooltip("volume_share:Q", format=".0%", title="share of volume"),
                  alt.Tooltip("avg_rank:Q", format=".1f")])
@@ -158,7 +159,7 @@ def _searches(st, con) -> None:
                "updated continuously, full refresh every ~60 days). These are not your tracked prompts: use it to find "
                "questions you don't track yet, and who and what gets named next to you. "
                "Price: $0.10 per search + $0.001 per answer returned.")
-    with st.popover("🔍 New search"):
+    with st.popover("New search"):
         kw = st.text_input("Name or keyword", placeholder="e.g. Decoding")
         c1, c2 = st.columns(2)
         llm = c1.selectbox("Platform", ["chat_gpt", "google"], format_func=lambda x: {
@@ -236,7 +237,7 @@ def _searches(st, con) -> None:
         b = m[["others"]].explode("others").dropna().value_counts().head(15).reset_index()
         b.columns = ["brand", "answers"]
         if not b.empty:
-            st.altair_chart(alt.Chart(b).mark_bar(cornerRadiusEnd=4, color=BLUE).encode(
+            st.altair_chart(alt.Chart(b).mark_bar(cornerRadiusEnd=0, color=OWN_COLOR).encode(
                 x=alt.X("answers:Q", title=None), y=alt.Y("brand:N", sort="-x", title=None),
                 tooltip=["brand", "answers"]), use_container_width=True)
     with r:
@@ -244,7 +245,7 @@ def _searches(st, con) -> None:
         d = m[["source_domains"]].explode("source_domains").dropna().value_counts().head(15).reset_index()
         d.columns = ["domain", "answers"]
         if not d.empty:
-            st.altair_chart(alt.Chart(d).mark_bar(cornerRadiusEnd=4, color=BLUE).encode(
+            st.altair_chart(alt.Chart(d).mark_bar(cornerRadiusEnd=0, color=OWN_COLOR).encode(
                 x=alt.X("answers:Q", title=None), y=alt.Y("domain:N", sort="-x", title=None),
                 tooltip=["domain", "answers"]), use_container_width=True)
 
@@ -288,7 +289,7 @@ def _searches(st, con) -> None:
                "Command line: `uv run trydecoding mentions \"Decoding\" --limit 1000`.")
 
 
-# ---------------- 🔑 AI Keywords ----------------
+# ---------------- AI Keywords ----------------
 def keywords(st, con) -> None:
     st.caption("**AI search volume**: DataForSEO's estimate of how often a keyword is asked to AI assistants each month "
                "(US, English), with the last 12 months. Estimated from Google's \"People also ask\" questions, so short "
@@ -325,8 +326,8 @@ def keywords(st, con) -> None:
                                 "fetched_at": st.column_config.DatetimeColumn("Fetched", format="YYYY-MM-DD")})
 
 
-# ---------------- 🔍 Search Trends ----------------
-_PALETTE = ["#f47230", "#00b894", "#f2a600", "#ee7fac", "#6a4ce2", "#008a17", "#ec4647", "#9c9c9c"]
+# ---------------- Search Trends ----------------
+_PALETTE = [*theme.CATEGORICAL[1:], theme.GREY]
 
 
 def _frames(d: pd.DataFrame, order: list[str]) -> dict[str, pd.DataFrame]:
@@ -481,7 +482,7 @@ def search_trends(st, con) -> None:
             sm = sm.clip(lower=0.1)
         long = sm.reset_index().melt("date", var_name="keyword", value_name="interest")
         others = iter(_PALETTE)
-        colors = ["#257de0" if is_own(k) else next(others, "#9c9c9c") for k in picked]
+        colors = [OWN_COLOR if is_own(k) else next(others, GREY) for k in picked]
         sel = alt.selection_point(fields=["keyword"], bind="legend")
         ch = alt.Chart(long).mark_line(strokeWidth=2).encode(
             x=alt.X("date:T", title=None),
