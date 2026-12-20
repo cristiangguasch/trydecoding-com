@@ -61,6 +61,34 @@ DataForSEO costs about $0.0012 per prompt on the standard queue and $0.004 live;
 uv run trydecoding analyze --limit-judged 5   # judge 5 answers to check quality and cost
 ```
 
+## Set it up with an AI agent
+
+An AI coding agent such as Claude Code can do most of the setup. These are the steps it follows, also published in
+[llms.txt](https://trydecoding.com/llms.txt) and the [Getting started](https://trydecoding.com/docs/getting-started/) docs.
+
+<!-- agent-setup: written by website/build.py from AGENT_SETUP; edit it there -->
+
+An agent with a terminal on the user's Mac can do most of the setup. Free steps can run straight away. Ask the user before anything marked paid, and never handle their DataForSEO password.
+
+1. Check requirements: macOS, Python 3.11 or later, and uv (`uv --version`). Optional: the Claude Code CLI, signed in, or Ollama, for scoring tiers and accuracy.
+2. Install (free): `git clone https://github.com/cristiangguasch/trydecoding-com && cd trydecoding-com && uv sync`
+3. Ask the user to run `uv run trydecoding creds set` themselves. It asks for their DataForSEO API login and password and saves them in the macOS Keychain. Don't type or store the password for them. The user needs a DataForSEO account with credit; the minimum top-up is $50.
+4. Check the login (free): `uv run trydecoding check-api`
+5. Replace the example config, which tracks Decoding itself:
+
+   - `config/settings.yaml`: set `own_brand`, `own_domains` and `own_description`.
+   - `config/brands.yaml`: the user's brand with every spelling, then competitors with `competitor: true`, their aliases and domains.
+   - `config/prompts.csv`: one buyer question per row. Columns: `prompt_id` (the first 10 characters of the SHA-1 of the prompt text), `topic`, `tags`, `en_regions` (markets from `settings.yaml`, separated by `|`), `active` (`true`) and `text_en`.
+   - Optional: `config/facts.yaml` with facts about the user's product, used to check what ChatGPT claims.
+6. Show the cost (free): `uv run trydecoding estimate`
+7. Paid, ask first: `uv run trydecoding daily --prompts 10 --live` runs ten prompts for about $0.04 in about two minutes.
+8. Open the dashboard (free): `uv run trydecoding dashboard`, at http://localhost:8501
+9. Ask first, because it adds a daily job to the user's Mac and spends money each day: `uv run trydecoding schedule install --at 06:00`
+
+Spending limits: `dataforseo.daily_budget_usd` in `config/settings.yaml` (default $5) stops any run that would cost more.
+
+<!-- /agent-setup -->
+
 ## Daily use
 
 ```bash
