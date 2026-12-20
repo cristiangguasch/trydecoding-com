@@ -69,7 +69,8 @@ def sentiment(st, con, F: dict) -> None:
     order = [TIER_LABEL[x] for x in metrics.TIER_ORDER if x not in ("not_mentioned", "unscored")]
     st.markdown("**How ChatGPT frames you when asked about you**, by month")
     st.altair_chart(alt.Chart(m).mark_bar(stroke="white", strokeWidth=1).encode(
-        x=alt.X("month:T", title=None), y=alt.Y("share:Q", stack="normalize", axis=alt.Axis(format="%"), title=None),
+        x=alt.X("yearmonth(month):O", title=None, axis=alt.Axis(labelAngle=0)),
+        y=alt.Y("share:Q", stack="normalize", axis=alt.Axis(format="%"), title=None),
         color=alt.Color("label:N", sort=order, title=None, legend=alt.Legend(orient="top"),
                         scale=alt.Scale(domain=order, range=[TIER_COLORS[x] for x in metrics.TIER_ORDER[:5]])),
         tooltip=["month:T", alt.Tooltip("label:N", title="Tier"), alt.Tooltip("n:Q", title="Answers"),
@@ -340,7 +341,7 @@ def ai_tam(st, con, F: dict) -> None:
         order=alt.Order("rank:Q"),
         tooltip=[alt.Tooltip(f"{label}:N", title=view), alt.Tooltip("part:N", title="Part"),
                  alt.Tooltip("v:Q", title="Monthly AI searches", format=",.0f")]
-    ).transform_calculate(rank=f"indexof({order}, datum.part)").properties(height=max(240, 22 * len(g))),
+    ).transform_calculate(rank=f"indexof({order}, datum.part)").properties(height=130 + 26 * len(g)),
         use_container_width=True)
     show = t[["category", "topic", "demand", "visibility", "positive_share", "negative_share", "won", "at_risk", "open",
               "opportunity", "keywords", "answers"]]

@@ -1,13 +1,13 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="dashboard/brand/logo-white.svg">
-  <img src="dashboard/brand/logo.svg" alt="Decoding" width="228">
+  <img src="dashboard/brand/logo.svg" alt="Decoding" width="222">
 </picture>
 
 # Decoding AI Visibility tracking & optimization
 
 **Open-source AI visibility tracking and optimization.** [trydecoding.com](https://trydecoding.com)
 
-Decoding tracks how ChatGPT answers the prompts your buyers ask: whether you're named, where you rank against
+See who ChatGPT recommends to your B2B buyers. Decoding tracks how ChatGPT answers the prompts they ask: whether you're named, where you rank against
 competitors, which sources get cited, how you're framed, and what to do about it.
 
 > The `config/` folder ships with an **example** setup: Decoding tracking itself against other AI visibility tools
