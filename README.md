@@ -66,7 +66,7 @@ uv run trydecoding analyze --limit-judged 5   # judge 5 answers to check quality
 An AI coding agent such as Claude Code can do most of the setup. These are the steps it follows, also published in
 [llms.txt](https://trydecoding.com/llms.txt) and the [Getting started](https://trydecoding.com/docs/getting-started/) docs.
 
-<!-- agent-setup: written by website/build.py from AGENT_SETUP; edit it there -->
+<!-- agent-setup: the same steps as trydecoding.com/llms.txt; the site build updates them -->
 
 An agent with a terminal on the user's Mac can do most of the setup. Free steps can run straight away. Ask the user before anything marked paid, and never handle their DataForSEO password.
 

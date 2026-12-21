@@ -1,4 +1,4 @@
-"""Decoding's colours, shared by every dashboard tab. The website uses the same values (website/static/style.css) and
+"""Decoding's colours, shared by every dashboard tab. The website uses the same values and
 explains them on trydecoding.com/brand. Streamlit's own widgets take theirs from .streamlit/config.toml.
 
 Black, white and green-tinted greys do most of the work. Green marks you and what's going well; pink marks what isn't
